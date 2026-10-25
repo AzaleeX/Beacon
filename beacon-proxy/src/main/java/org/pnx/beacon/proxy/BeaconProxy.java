@@ -1,0 +1,764 @@
+package org.pnx.beacon.proxy;
+
+import io.netty.bootstrap.ServerBootstrap;
+import io.netty.buffer.ByteBuf;
+import io.netty.channel.Channel;
+import io.netty.channel.EventLoopGroup;
+import io.netty.channel.unix.UnixChannelOption;
+import org.cloudburstmc.netty.channel.raknet.RakChannelFactory;
+import org.cloudburstmc.netty.channel.raknet.config.RakChannelOption;
+import org.cloudburstmc.protocol.bedrock.codec.compat.BedrockCompat;
+import org.pnx.beacon.api.ProxyServer;
+import org.pnx.beacon.api.command.CommandSource;
+import org.pnx.beacon.api.event.EventManager;
+import org.pnx.beacon.api.event.proxy.ProxyInitializeEvent;
+import org.pnx.beacon.api.event.proxy.ProxyShutdownEvent;
+import org.pnx.beacon.api.messaging.DataStore;
+import org.pnx.beacon.api.messaging.Messenger;
+import org.pnx.beacon.api.permission.PermissionProvider;
+import org.pnx.beacon.api.player.Player;
+import org.pnx.beacon.api.plugin.PluginManager;
+import org.pnx.beacon.api.scheduler.Scheduler;
+import org.pnx.beacon.api.server.BackendServer;
+import org.pnx.beacon.api.server.ServerInfo;
+import org.pnx.beacon.api.server.ServerStatus;
+import org.pnx.beacon.proxy.account.AccountManager;
+import org.pnx.beacon.proxy.api.ApiServer;
+import org.pnx.beacon.proxy.auth.Identity;
+import org.pnx.beacon.proxy.cluster.ClusterManager;
+import org.pnx.beacon.proxy.auth.LoginForger;
+import org.pnx.beacon.proxy.auth.MojangAuthenticator;
+import org.pnx.beacon.proxy.command.BuiltinCommands;
+import org.pnx.beacon.proxy.command.CommandManagerImpl;
+import org.pnx.beacon.proxy.command.ConsoleSource;
+import org.pnx.beacon.proxy.config.BeaconConfig;
+import org.pnx.beacon.proxy.config.ConfigException;
+import org.pnx.beacon.proxy.config.ConfigLoader;
+import org.pnx.beacon.proxy.console.ConsoleStyle;
+import org.pnx.beacon.proxy.event.EventManagerImpl;
+import org.pnx.beacon.proxy.network.BedrockChannelSetup;
+import org.pnx.beacon.proxy.network.BedrockConnection;
+import org.pnx.beacon.proxy.network.ConnectionLimiter;
+import org.pnx.beacon.proxy.network.NetherNetListener;
+import org.pnx.beacon.proxy.network.NetworkTransport;
+import org.pnx.beacon.proxy.network.PacketHandler;
+import org.pnx.beacon.proxy.network.PingAdvertiser;
+import org.pnx.beacon.proxy.network.ProtocolCodecs;
+import org.pnx.beacon.proxy.link.LinkServer;
+import org.pnx.beacon.proxy.link.PairingManager;
+import org.pnx.beacon.proxy.link.SharedDataStore;
+import org.pnx.beacon.proxy.maintenance.MaintenanceManager;
+import org.pnx.beacon.proxy.permission.ConfigPermissionProvider;
+import org.pnx.beacon.proxy.queue.QueueManager;
+import org.pnx.beacon.proxy.plugin.PluginLoader;
+import org.pnx.beacon.proxy.scaling.ProcessLauncher;
+import org.pnx.beacon.proxy.scaling.ScalingManager;
+import org.pnx.beacon.proxy.scaling.ServerLauncher;
+import org.pnx.beacon.proxy.scheduler.SchedulerImpl;
+import org.pnx.beacon.proxy.security.Firewall;
+import org.pnx.beacon.proxy.security.NetworkShield;
+import org.pnx.beacon.proxy.server.BackendServerImpl;
+import org.pnx.beacon.proxy.server.RejoinManager;
+import org.pnx.beacon.proxy.server.ServerPinger;
+import org.pnx.beacon.proxy.server.ServerRegistry;
+import org.pnx.beacon.proxy.session.ClientLoginHandler;
+import org.pnx.beacon.proxy.session.ProxiedPlayer;
+import org.pnx.beacon.proxy.session.TransferTickets;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * The proxy: owns the configuration, the network listener, players and backend servers.
+ */
+public final class BeaconProxy implements ProxyServer {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger("Beacon");
+    private static final Duration ADVERTISEMENT_REFRESH = Duration.ofSeconds(2);
+    private static final Duration HOUSEKEEPING = Duration.ofSeconds(30);
+    private static final long PLAYER_DRAIN_MILLIS = 3000;
+    private static final Duration TITLE_REFRESH = Duration.ofSeconds(2);
+    /** How often players waiting for their server to come back are looked at. */
+    private static final Duration REJOIN_CHECK = Duration.ofSeconds(3);
+    private static final Duration DATA_SAVE = Duration.ofSeconds(5);
+    private static final Duration QUEUE_TICK = Duration.ofSeconds(1);
+
+    private final Path dataDirectory;
+    private final long startedAt = System.currentTimeMillis();
+    private final ExecutorService blockingExecutor = Executors.newVirtualThreadPerTaskExecutor();
+    private final EventManagerImpl events = new EventManagerImpl(blockingExecutor);
+    private final SchedulerImpl scheduler = new SchedulerImpl(blockingExecutor);
+    private final CommandManagerImpl commands = new CommandManagerImpl(() -> config().messages().get("no-permission"));
+    private final PluginLoader plugins = new PluginLoader(this, events, commands, scheduler);
+    private final ServerRegistry servers = new ServerRegistry();
+    private final ServerPinger pinger = new ServerPinger(blockingExecutor);
+    private final TransferTickets tickets = new TransferTickets();
+    private final MojangAuthenticator authenticator = new MojangAuthenticator();
+    private final LoginForger forger = new LoginForger();
+    private final ConsoleSource console = new ConsoleSource();
+    private final Map<UUID, ProxiedPlayer> players = new ConcurrentHashMap<>();
+    private final List<Channel> listeners = new ArrayList<>();
+    private final AtomicBoolean shuttingDown = new AtomicBoolean();
+    private final CountDownLatch stopped = new CountDownLatch(1);
+
+    private volatile BeaconConfig config;
+    private volatile PermissionProvider permissionProvider;
+    private volatile boolean restartRequested;
+    private ProtocolCodecs codecs;
+    private NetworkTransport transport;
+    private EventLoopGroup eventLoopGroup;
+    private ConnectionLimiter limiter;
+    private PingAdvertiser advertiser;
+    private NetherNetListener netherNet;
+    private final Firewall firewall;
+    private final MaintenanceManager maintenance;
+    private final SharedDataStore dataStore;
+    private final PairingManager pairing;
+    private final LinkServer link;
+    private final QueueManager queue;
+    private final RejoinManager rejoins;
+    private final AccountManager accounts;
+    private final NetworkShield shield;
+    private final ClusterManager cluster;
+    private ScalingManager scaling;
+    private volatile ApiServer api;
+
+    public BeaconProxy(Path dataDirectory) {
+        this.dataDirectory = dataDirectory.toAbsolutePath();
+        this.firewall = new Firewall(this.dataDirectory.resolve("firewall.json"));
+        this.maintenance = new MaintenanceManager(this, this.dataDirectory.resolve("maintenance.json"));
+        this.dataStore = new SharedDataStore(this.dataDirectory.resolve("datastore.json"));
+        this.pairing = new PairingManager(this, this.dataDirectory.resolve("paired-servers.json"));
+        this.link = new LinkServer(this, dataStore, pairing);
+        this.queue = new QueueManager(this);
+        this.rejoins = new RejoinManager(this);
+        this.accounts = new AccountManager(this, this.dataDirectory);
+        this.shield = new NetworkShield(this.dataDirectory);
+        this.cluster = new ClusterManager(this);
+        this.scaling = new ScalingManager(this, new ProcessLauncher(this.dataDirectory));
+    }
+
+    /** Loads the config, plugins and opens the listener. Throws if the proxy cannot run. */
+    public void start() throws ConfigException, IOException {
+        this.config = ConfigLoader.load(dataDirectory.resolve("config.yml"));
+        ConsoleStyle.apply(config.console());
+
+        this.codecs = new ProtocolCodecs(config.network().acceptNewerProtocols());
+        this.transport = NetworkTransport.select(config.network().nativeTransport());
+        if (config.console().banner()) {
+            ConsoleStyle.printBanner(getVersion(), "Bedrock " + codecs.latest().getMinecraftVersion() + " (protocol "
+                    + codecs.latest().getProtocolVersion() + ") · Java " + Runtime.version().feature() + " · "
+                    + transport.name() + " transport");
+        }
+        LOGGER.info("Starting Beacon {} on Java {}", getVersion(), Runtime.version());
+        this.limiter = new ConnectionLimiter(config.security().maxConnectionsPerIp(), config.security().loginsPerMinute());
+        this.advertiser = new PingAdvertiser(codecs.latest());
+        this.permissionProvider = new ConfigPermissionProvider(() -> config().permissions());
+        int threads = config.network().threads() > 0
+                ? config.network().threads()
+                : Math.max(2, Runtime.getRuntime().availableProcessors() * 2);
+        this.eventLoopGroup = transport.newEventLoopGroup(threads, "beacon-network");
+
+        if (config.onlineMode()) {
+            authenticator.warmUp();
+        } else {
+            LOGGER.warn("online-mode is off: anyone can join with any name. Only use this behind another "
+                    + "authenticating layer or for testing.");
+        }
+        if (config.forwarding().mode() == BeaconConfig.ForwardingMode.WATERDOG) {
+            LOGGER.warn("Forwarding mode 'waterdog' is not signed: make sure your servers only accept "
+                    + "connections from this proxy.");
+        }
+        servers.apply(config);
+        pairing.load();
+        firewall.load();
+        maintenance.load();
+        dataStore.load();
+        accounts.load();
+        shield.load(config.shield(), blockingExecutor);
+        BuiltinCommands.register(this, commands);
+
+        plugins.loadAll(dataDirectory.resolve("plugins"));
+        plugins.enableAll();
+
+        bind(threads);
+        bindNetherNet();
+        startBackgroundTasks();
+        startLink();
+        startCluster();
+        startApi();
+        events.fire(new ProxyInitializeEvent()).join();
+        LOGGER.info("Beacon is listening on {}:{} (Bedrock {} / protocol {}, {} transport, {} threads) in {} ms",
+                config.listener().host(), config.listener().port(), codecs.latest().getMinecraftVersion(),
+                codecs.latest().getProtocolVersion(), transport.name(), threads,
+                System.currentTimeMillis() - startedAt);
+    }
+
+    private void bind(int threads) {
+        BeaconConfig.Listener listener = config.listener();
+        InetSocketAddress address = new InetSocketAddress(listener.host(), listener.port());
+        // With SO_REUSEPORT the kernel spreads players over one socket per thread; each player stays on
+        // the same socket, so its RakNet session is never split.
+        int sockets = transport.reusePort() ? threads : 1;
+        for (int i = 0; i < sockets; i++) {
+            ServerBootstrap bootstrap = new ServerBootstrap()
+                    .channelFactory(RakChannelFactory.server(transport.datagramChannel(), datagram -> {
+                        if (transport.reusePort()) {
+                            datagram.config().setOption(UnixChannelOption.SO_REUSEPORT, true);
+                        }
+                    }))
+                    .group(eventLoopGroup)
+                    .option(RakChannelOption.RAK_ADVERTISEMENT, advertisement())
+                    .option(RakChannelOption.RAK_SUPPORTED_PROTOCOLS, codecs.raknetVersions())
+                    .option(RakChannelOption.RAK_PACKET_LIMIT, config.network().packetLimit())
+                    .option(RakChannelOption.RAK_PROXY_PROTOCOL, config.network().proxyProtocol())
+                    .childHandler(new BedrockChannelSetup(true, "player/", BedrockCompat.CODEC, BedrockCompat.CODEC,
+                            this::onPlayerConnection));
+            Channel channel = bootstrap.bind(address).syncUninterruptibly().channel();
+            listeners.add(channel);
+        }
+    }
+
+    /** The WebRTC listener next door; RakNet already holds the UDP side of its port. */
+    private void bindNetherNet() {
+        if (!config.netherNet().enabled()) {
+            return;
+        }
+        this.netherNet = new NetherNetListener(this, eventLoopGroup, this::onPlayerConnection);
+        netherNet.start();
+    }
+
+    private ByteBuf advertisement() {
+        ByteBuf built = buildAdvertisement();
+        if (built != null) {
+            return built;
+        }
+        BeaconConfig.Listener listener = config.listener();
+        return advertiser.forceBuild(motd(), subMotd(), networkPlayerCount(), listener.maxPlayers(), listener.port());
+    }
+
+    /** The server-list entry, or null when it did not change. */
+    private ByteBuf buildAdvertisement() {
+        BeaconConfig.Listener listener = config.listener();
+        return advertiser.build(motd(), subMotd(), networkPlayerCount(), listener.maxPlayers(), listener.port());
+    }
+
+    private String motd() {
+        return maintenance.isNetwork() ? config.maintenance().motd() : config.listener().motd();
+    }
+
+    private String subMotd() {
+        return maintenance.isNetwork() ? config.maintenance().subMotd() : config.listener().subMotd();
+    }
+
+    private void startLink() {
+        BeaconConfig.Link settings = config.link();
+        if (!settings.enabled()) {
+            return;
+        }
+        try {
+            link.start(settings);
+        } catch (RuntimeException e) {
+            LOGGER.error("The Beacon link cannot listen on {}:{}: {}. Servers will not report their health.",
+                    settings.host(), settings.port(), e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+        }
+    }
+
+    /** Moves every player off {@code server} at once, as if each of them had lost the connection to it. */
+    public void evacuate(BackendServerImpl server, String reason) {
+        for (var player : List.copyOf(server.getPlayers())) {
+            if (player instanceof ProxiedPlayer proxied) {
+                proxied.evacuate(server, reason);
+            }
+        }
+    }
+
+    private void startCluster() {
+        BeaconConfig.Cluster settings = config.cluster();
+        if (!settings.enabled()) {
+            return;
+        }
+        try {
+            cluster.start(settings);
+        } catch (IOException | RuntimeException e) {
+            LOGGER.error("The cluster cannot listen on {}:{}: {}. This proxy runs alone.", settings.host(),
+                    settings.port(), e.getMessage());
+        }
+    }
+
+    /** Players on the whole network: this proxy's, plus the cluster's when it is shared. */
+    public int networkPlayerCount() {
+        return cluster.isEnabled() && config.cluster().sharedPlayerCount() ? cluster.networkPlayerCount() : getPlayerCount();
+    }
+
+    private void startApi() {
+        if (!config.api().enabled()) {
+            return;
+        }
+        ApiServer server = new ApiServer(this, config.api());
+        try {
+            server.start();
+            this.api = server;
+        } catch (RuntimeException e) {
+            // The proxy itself works without the API: report it and keep players coming in.
+            LOGGER.error("The REST API cannot listen on {}:{}: {}", config.api().host(), config.api().port(),
+                    e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+            server.stop();
+        }
+    }
+
+    /** Sends an event to the API's WebSocket clients, when the API runs. */
+    public void publish(String type, Map<String, ?> data) {
+        ApiServer server = api;
+        if (server != null) {
+            server.publish(type, data);
+        }
+    }
+
+    private void onPlayerConnection(BedrockConnection connection) {
+        InetAddress ip = connection.remoteAddress().getAddress();
+        if (shuttingDown.get()) {
+            connection.setHandler(PacketHandler.NO_OP);
+            connection.close("Shutting down");
+            return;
+        }
+        if (config.firewall().whitelistMode() && !firewall.isAllowed(ip)) {
+            LOGGER.debug("Refused {}: not on the allow list", ip.getHostAddress());
+            connection.setHandler(PacketHandler.NO_OP);
+            connection.close("Not allowed");
+            return;
+        }
+        if (shield.onConnection(ip, config.shield()).isPresent()) {
+            LOGGER.debug("Refused {}: on a blocklist", ip.getHostAddress());
+            connection.setHandler(PacketHandler.NO_OP);
+            connection.close("Blocklisted");
+            return;
+        }
+        if (firewall.findBan(ip).filter(Firewall.Ban::automatic).isPresent()) {
+            // Flooding addresses are dropped without a word; a ban set by a person is explained at login.
+            connection.setHandler(PacketHandler.NO_OP);
+            connection.close("Banned");
+            return;
+        }
+        if (!limiter.tryOpen(ip)) {
+            firewall.recordViolation(ip, config.firewall());
+            LOGGER.info("Refused a connection from {}: too many connections from this address", ip.getHostAddress());
+            connection.setHandler(PacketHandler.NO_OP);
+            connection.close("Too many connections");
+            return;
+        }
+        connection.channel().closeFuture().addListener(future -> limiter.close(ip));
+        connection.setHandler(new ClientLoginHandler(this, connection));
+    }
+
+    private void startBackgroundTasks() {
+        scheduler.repeat(null, () -> {
+            ByteBuf advertisement = buildAdvertisement();
+            if (advertisement != null) {
+                advertiser.apply(listeners, advertisement);
+            }
+        }, ADVERTISEMENT_REFRESH, ADVERTISEMENT_REFRESH);
+        scheduler.repeat(null, () -> {
+            tickets.cleanup();
+            limiter.cleanup();
+            firewall.cleanup(config.firewall());
+            pairing.cleanup();
+        }, HOUSEKEEPING, HOUSEKEEPING);
+        scheduler.repeat(null, dataStore::saveIfChanged, DATA_SAVE, DATA_SAVE);
+        scheduler.repeat(null, accounts::saveIfChanged, DATA_SAVE, DATA_SAVE);
+        scheduler.repeat(null, queue::tick, QUEUE_TICK, QUEUE_TICK);
+        Duration scalingCheck = Duration.ofSeconds(config.scaling().checkIntervalSeconds());
+        scheduler.repeat(null, scaling::tick, scalingCheck, scalingCheck);
+        Duration blocklistRefresh = Duration.ofHours(config.shield().blocklistRefreshHours());
+        scheduler.repeat(null, () -> shield.refreshBlocklists(config.shield(), blockingExecutor), blocklistRefresh, blocklistRefresh);
+        scheduler.repeat(null, () -> {
+            String title = config.console().title();
+            if (!title.isBlank()) {
+                ConsoleStyle.setTitle(title(title));
+            }
+        }, Duration.ZERO, TITLE_REFRESH);
+        scheduler.repeat(null, rejoins::tick, REJOIN_CHECK, REJOIN_CHECK);
+        if (config.healthCheck().enabled()) {
+            Duration interval = Duration.ofSeconds(config.healthCheck().intervalSeconds());
+            scheduler.repeat(null, this::checkServers, Duration.ZERO, interval);
+        }
+    }
+
+    /** Pings every server and logs servers going up or down. */
+    private void checkServers() {
+        Duration timeout = Duration.ofMillis(config.healthCheck().timeoutMillis());
+        for (BackendServerImpl server : servers.all()) {
+            pinger.ping(server.getInfo().address(), timeout).thenAccept(status -> {
+                ServerStatus previous = server.getStatus();
+                server.setStatus(status);
+                if (previous.state() != status.state()) {
+                    publish("server_status", Map.of("server", server.getName(),
+                            "state", status.state().name().toLowerCase(), "latency", status.latencyMillis()));
+                    if (status.state() == ServerStatus.State.ONLINE) {
+                        LOGGER.info("Server {} is online ({} ms)", server.getName(), status.latencyMillis());
+                    } else if (status.state() == ServerStatus.State.OFFLINE) {
+                        LOGGER.warn("Server {} is not answering ({})", server.getName(), server.getInfo().address());
+                    }
+                }
+            });
+        }
+    }
+
+    /**
+     * Re-reads config.yml. Servers, routing, forwarding, messages and permissions apply at once; listener,
+     * network and security settings need a restart.
+     */
+    public void reload() throws ConfigException {
+        BeaconConfig fresh = ConfigLoader.load(dataDirectory.resolve("config.yml"));
+        servers.apply(fresh);
+        this.config = fresh;
+        ConsoleStyle.apply(fresh.console());
+        LOGGER.info("Configuration reloaded");
+    }
+
+    @Override
+    public void shutdown(String reason) {
+        stop(reason, "shutdown", false);
+    }
+
+    /**
+     * Stops the proxy so the launcher starts a fresh one in the same process: config.yml is read again in
+     * full (listener and network included), plugins are loaded again from their jars.
+     *
+     * @throws ConfigException when config.yml is invalid; the proxy then keeps running untouched
+     */
+    public void restart(String reason) throws ConfigException {
+        ConfigLoader.load(dataDirectory.resolve("config.yml"));
+        stop(reason, "restarting", true);
+    }
+
+    /** Whether the proxy stopped to be started again. */
+    public boolean isRestartRequested() {
+        return restartRequested;
+    }
+
+    private void stop(String reason, String messageKey, boolean restart) {
+        if (!shuttingDown.compareAndSet(false, true)) {
+            return;
+        }
+        this.restartRequested = restart;
+        LOGGER.info("{}: {}", restart ? "Restarting" : "Shutting down", reason);
+        // Players are told first: closing a RakNet listener drops its connections on the spot, before any
+        // disconnect message could leave. New connections are already refused by the shutdown flag.
+        String message = config == null ? "Proxy stopped" : config.messages().get(messageKey);
+        for (ProxiedPlayer player : players.values()) {
+            player.disconnect(message);
+        }
+        long deadline = System.currentTimeMillis() + PLAYER_DRAIN_MILLIS;
+        while (!players.isEmpty() && System.currentTimeMillis() < deadline) {
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        for (Channel listener : listeners) {
+            listener.close().awaitUninterruptibly(5, TimeUnit.SECONDS);
+        }
+        if (netherNet != null) {
+            netherNet.stop();
+        }
+        maintenance.shutdown();
+        scaling.shutdown();
+        cluster.stop();
+        link.stop();
+        dataStore.saveIfChanged();
+        accounts.saveIfChanged();
+        ApiServer server = api;
+        if (server != null) {
+            server.stop();
+        }
+        try {
+            events.fire(new ProxyShutdownEvent()).get(10, TimeUnit.SECONDS);
+        } catch (Exception e) {
+            LOGGER.warn("Shutdown event handlers did not finish in time", e);
+        }
+        plugins.disableAll();
+        scheduler.shutdown();
+        if (eventLoopGroup != null) {
+            eventLoopGroup.shutdownGracefully(0, 2, TimeUnit.SECONDS).awaitUninterruptibly(5, TimeUnit.SECONDS);
+        }
+        blockingExecutor.shutdownNow();
+        LOGGER.info("Beacon stopped");
+        stopped.countDown();
+    }
+
+    public void awaitShutdown() {
+        try {
+            stopped.await();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    // ------------------------------------------------------------------ players
+
+    public void addPlayer(ProxiedPlayer player) {
+        players.put(player.getUniqueId(), player);
+    }
+
+    public void removePlayer(ProxiedPlayer player) {
+        players.remove(player.getUniqueId(), player);
+    }
+
+    /** A session of the same person: same UUID, same XUID, or the same name. */
+    public Optional<ProxiedPlayer> findPlayer(Identity identity) {
+        ProxiedPlayer byUuid = players.get(identity.uuid());
+        if (byUuid != null) {
+            return Optional.of(byUuid);
+        }
+        return players.values().stream()
+                .filter(player -> (identity.authenticated() && identity.xuid().equals(player.getXuid()))
+                        || player.getName().equalsIgnoreCase(identity.name()))
+                .findFirst();
+    }
+
+    // ------------------------------------------------------------------ internals used by sessions
+
+    public BeaconConfig config() {
+        return config;
+    }
+
+    public ProtocolCodecs codecs() {
+        return codecs;
+    }
+
+    public NetworkTransport transport() {
+        return transport;
+    }
+
+    public MojangAuthenticator authenticator() {
+        return authenticator;
+    }
+
+    public LoginForger forger() {
+        return forger;
+    }
+
+    public ServerRegistry servers() {
+        return servers;
+    }
+
+    public ServerPinger pinger() {
+        return pinger;
+    }
+
+    public TransferTickets tickets() {
+        return tickets;
+    }
+
+    public ConnectionLimiter limiter() {
+        return limiter;
+    }
+
+    public Firewall firewall() {
+        return firewall;
+    }
+
+    public MaintenanceManager maintenance() {
+        return maintenance;
+    }
+
+    public LinkServer link() {
+        return link;
+    }
+
+    public PairingManager pairing() {
+        return pairing;
+    }
+
+    public NetherNetListener netherNet() {
+        return netherNet;
+    }
+
+    public QueueManager queue() {
+        return queue;
+    }
+
+    public RejoinManager rejoins() {
+        return rejoins;
+    }
+
+    public AccountManager accounts() {
+        return accounts;
+    }
+
+    public NetworkShield shield() {
+        return shield;
+    }
+
+    public ClusterManager cluster() {
+        return cluster;
+    }
+
+    public ScalingManager scaling() {
+        return scaling;
+    }
+
+    /** Replaces how auto scaling starts servers; call it before {@link #start()}. */
+    public void setServerLauncher(ServerLauncher launcher) {
+        this.scaling = new ScalingManager(this, launcher);
+    }
+
+    /** The shared data store itself, for the parts of the proxy that keep it in sync. */
+    public SharedDataStore getSharedData() {
+        return dataStore;
+    }
+
+    @Override
+    public Messenger getMessenger() {
+        return link;
+    }
+
+    @Override
+    public DataStore getDataStore() {
+        return dataStore;
+    }
+
+    /** Fills the console title template. */
+    private String title(String template) {
+        long online = servers.all().stream().filter(server -> server.getStatus().isAvailable()).count();
+        Duration uptime = getUptime();
+        return template.replace("{version}", getVersion())
+                .replace("{online}", Integer.toString(networkPlayerCount()))
+                .replace("{max}", Integer.toString(config.listener().maxPlayers()))
+                .replace("{servers_online}", Long.toString(online))
+                .replace("{servers}", Integer.toString(servers.all().size()))
+                .replace("{uptime}", uptime.toHours() + "h" + uptime.toMinutesPart() + "m")
+                .replace("{maintenance}", maintenance.isNetwork() ? " | MAINTENANCE" : "");
+    }
+
+    /** Executor for work that may block: authentication, plugin commands, event handlers. */
+    public ExecutorService blockingExecutor() {
+        return blockingExecutor;
+    }
+
+    public boolean isShuttingDown() {
+        return shuttingDown.get();
+    }
+
+    public Duration getUptime() {
+        return Duration.ofMillis(System.currentTimeMillis() - startedAt);
+    }
+
+    // ------------------------------------------------------------------ ProxyServer
+
+    @Override
+    public String getVersion() {
+        String version = BeaconProxy.class.getPackage().getImplementationVersion();
+        return version == null ? "dev" : version;
+    }
+
+    @Override
+    public Collection<Player> getPlayers() {
+        return List.copyOf(players.values());
+    }
+
+    @Override
+    public int getPlayerCount() {
+        return players.size();
+    }
+
+    @Override
+    public Optional<Player> getPlayer(String name) {
+        return players.values().stream()
+                .filter(player -> player.getName().equalsIgnoreCase(name))
+                .<Player>map(player -> player)
+                .findFirst();
+    }
+
+    @Override
+    public Optional<Player> getPlayer(UUID uniqueId) {
+        return Optional.ofNullable(players.get(uniqueId));
+    }
+
+    @Override
+    public Collection<BackendServer> getServers() {
+        return List.copyOf(servers.all());
+    }
+
+    @Override
+    public Optional<BackendServer> getServer(String name) {
+        return servers.get(name).map(server -> server);
+    }
+
+    @Override
+    public BackendServer registerServer(ServerInfo info) {
+        return servers.register(info);
+    }
+
+    @Override
+    public boolean unregisterServer(String name) {
+        return servers.unregister(name);
+    }
+
+    @Override
+    public EventManager getEventManager() {
+        return events;
+    }
+
+    @Override
+    public CommandManagerImpl getCommandManager() {
+        return commands;
+    }
+
+    @Override
+    public PluginManager getPluginManager() {
+        return plugins;
+    }
+
+    @Override
+    public Scheduler getScheduler() {
+        return scheduler;
+    }
+
+    @Override
+    public CommandSource getConsole() {
+        return console;
+    }
+
+    @Override
+    public PermissionProvider getPermissionProvider() {
+        return permissionProvider;
+    }
+
+    @Override
+    public void setPermissionProvider(PermissionProvider provider) {
+        this.permissionProvider = Objects.requireNonNull(provider, "provider");
+    }
+
+    @Override
+    public void broadcast(String message) {
+        players.values().forEach(player -> player.sendMessage(message));
+        console.sendMessage(message);
+    }
+
+    @Override
+    public Path getDataDirectory() {
+        return dataDirectory;
+    }
+}

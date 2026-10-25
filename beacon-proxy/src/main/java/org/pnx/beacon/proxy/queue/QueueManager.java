@@ -1,0 +1,198 @@
+package org.pnx.beacon.proxy.queue;
+
+import org.pnx.beacon.api.event.PostOrder;
+import org.pnx.beacon.api.event.player.DisconnectEvent;
+import org.pnx.beacon.api.event.player.ServerConnectedEvent;
+import org.pnx.beacon.api.player.Player;
+import org.pnx.beacon.proxy.BeaconProxy;
+import org.pnx.beacon.proxy.config.BeaconConfig;
+import org.pnx.beacon.proxy.server.BackendServerImpl;
+import org.pnx.beacon.proxy.server.Router;
+import org.pnx.beacon.proxy.session.ProxiedPlayer;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
+
+/**
+ * Connection priorities: a waiting line for each full server, served highest priority first, then in
+ * order of arrival. Queued players stay where they are and see their position; they are sent over as
+ * soon as the server has room. Also decides who may use the reserved slots of a full network.
+ */
+public final class QueueManager {
+
+    /** Players with this permission skip queues. */
+    public static final String BYPASS = "beacon.queue.bypass";
+    /** How long a player sent from a queue counts as arriving, while their transfer runs. */
+    private static final long ARRIVAL_MILLIS = 15_000;
+
+    private record Entry(UUID player, String server, int priority, long sequence) {
+    }
+
+    private final BeaconProxy proxy;
+    private final AtomicLong sequence = new AtomicLong();
+    private final Map<UUID, Entry> entries = new ConcurrentHashMap<>();
+    /** Players sent from a queue and not arrived yet, by server: their slot is taken already. */
+    private final Map<UUID, Arrival> arriving = new ConcurrentHashMap<>();
+
+    private record Arrival(String server, long until) {
+    }
+
+    public QueueManager(BeaconProxy proxy) {
+        this.proxy = proxy;
+        proxy.getEventManager().subscribe(null, DisconnectEvent.class, PostOrder.LAST, event -> {
+            if (!event.serverSwitch()) {
+                entries.remove(event.player().getUniqueId());
+                arriving.remove(event.player().getUniqueId());
+            }
+        });
+        proxy.getEventManager().subscribe(null, ServerConnectedEvent.class, PostOrder.LAST, event -> {
+            arriving.remove(event.player().getUniqueId());
+            Entry entry = entries.get(event.player().getUniqueId());
+            if (entry != null && entry.server().equalsIgnoreCase(event.server().getName())) {
+                entries.remove(event.player().getUniqueId());
+            }
+        });
+    }
+
+    /** The highest priority among the permissions the player holds, 0 for none. */
+    public int priority(Player player) {
+        int best = 0;
+        for (Map.Entry<String, Integer> level : proxy.config().queue().priorities().entrySet()) {
+            if (level.getValue() > best && player.hasPermission(level.getKey())) {
+                best = level.getValue();
+            }
+        }
+        return best;
+    }
+
+    /** Whether a player may join a network that already has {@code online} players. */
+    public boolean mayJoinNetwork(Player player, int online) {
+        BeaconConfig config = proxy.config();
+        int max = config.listener().maxPlayers();
+        if (online < max || player.hasPermission("beacon.bypass.full")) {
+            return true;
+        }
+        return online < max + config.queue().reservedSlots() && priority(player) > 0;
+    }
+
+    /** Whether {@code player} has to wait for {@code server}. */
+    public boolean mustQueue(Player player, BackendServerImpl server) {
+        return proxy.config().queue().enabled() && !player.hasPermission(BYPASS) && freeSlots(server) <= 0;
+    }
+
+    /** Puts the player in the line of {@code server} (moving them from any other line); returns their position. */
+    public int join(Player player, BackendServerImpl server) {
+        Entry previous = entries.get(player.getUniqueId());
+        if (previous == null || !previous.server().equalsIgnoreCase(server.getName())) {
+            entries.put(player.getUniqueId(), new Entry(player.getUniqueId(), server.getName(), priority(player),
+                    sequence.incrementAndGet()));
+        }
+        return position(player).orElse(1);
+    }
+
+    public boolean leave(Player player) {
+        return entries.remove(player.getUniqueId()) != null;
+    }
+
+    /** The server the player waits for. */
+    public Optional<String> queuedFor(Player player) {
+        return Optional.ofNullable(entries.get(player.getUniqueId())).map(Entry::server);
+    }
+
+    /** 1-based place of the player in their line. */
+    public Optional<Integer> position(Player player) {
+        Entry entry = entries.get(player.getUniqueId());
+        if (entry == null) {
+            return Optional.empty();
+        }
+        List<Entry> line = line(entry.server());
+        return Optional.of(line.indexOf(entry) + 1);
+    }
+
+    /** Size of each non-empty line, by server. */
+    public Map<String, Integer> sizes() {
+        Map<String, Integer> sizes = new java.util.TreeMap<>();
+        entries.values().forEach(entry -> sizes.merge(entry.server(), 1, Integer::sum));
+        return sizes;
+    }
+
+    private List<Entry> line(String server) {
+        List<Entry> line = new ArrayList<>();
+        for (Entry entry : entries.values()) {
+            if (entry.server().equalsIgnoreCase(server)) {
+                line.add(entry);
+            }
+        }
+        line.sort(Comparator.comparingInt(Entry::priority).reversed().thenComparingLong(Entry::sequence));
+        return line;
+    }
+
+    /**
+     * Room left on {@code server}: its limit (as the server reports it over the link or to pings) minus its
+     * players and those already on their way. Unlimited when the server never said its limit.
+     */
+    int freeSlots(BackendServerImpl server) {
+        int max = server.getHealth().map(health -> health.maxPlayers())
+                .orElse(server.getStatus().maxPlayers());
+        if (max <= 0) {
+            return Integer.MAX_VALUE;
+        }
+        int players = server.getHealth().map(health -> Math.max(health.players(), server.getPlayers().size()))
+                .orElse(Router.players(server));
+        long now = System.currentTimeMillis();
+        long incoming = arriving.values().stream()
+                .filter(arrival -> arrival.until() > now && arrival.server().equalsIgnoreCase(server.getName()))
+                .count();
+        return (int) (max - players - incoming);
+    }
+
+    /** Sends the next players of each line when their server has room, and shows everyone their place. */
+    public void tick() {
+        long now = System.currentTimeMillis();
+        arriving.values().removeIf(arrival -> arrival.until() <= now);
+        BeaconConfig.Messages messages = proxy.config().messages();
+        for (String server : sizes().keySet()) {
+            Optional<BackendServerImpl> target = proxy.servers().get(server);
+            List<Entry> line = line(server);
+            if (target.isEmpty()) {
+                line.forEach(entry -> entries.remove(entry.player()));
+                continue;
+            }
+            int free = target.get().getStatus().isAvailable() ? freeSlots(target.get()) : 0;
+            for (int i = 0; i < line.size(); i++) {
+                Entry entry = line.get(i);
+                Optional<Player> player = proxy.getPlayer(entry.player());
+                if (player.isEmpty()) {
+                    entries.remove(entry.player());
+                    continue;
+                }
+                if (free > 0) {
+                    free--;
+                    entries.remove(entry.player());
+                    arriving.put(entry.player(), new Arrival(target.get().getName(), now + ARRIVAL_MILLIS));
+                    if (player.get() instanceof ProxiedPlayer proxied) {
+                        proxied.connect(target.get(), messages.get("queue-ready", "server", target.get().getName()));
+                    }
+                } else {
+                    player.get().sendTip(messages.get("queue-position", "server", target.get().getName(),
+                            "position", Integer.toString(i + 1), "size", Integer.toString(line.size())));
+                }
+            }
+        }
+    }
+
+    /** The priority levels as they show in /queue, highest first. */
+    public String describeLevels() {
+        return proxy.config().queue().priorities().entrySet().stream()
+                .sorted(Map.Entry.<String, Integer>comparingByValue().reversed())
+                .map(level -> level.getKey().toLowerCase(Locale.ROOT) + "=" + level.getValue())
+                .reduce((a, b) -> a + ", " + b).orElse("none");
+    }
+}

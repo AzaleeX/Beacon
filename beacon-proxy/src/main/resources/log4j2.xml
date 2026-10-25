@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The console layouts below are defaults: Beacon replaces them with the "console" section of config.yml. -->
+<!-- No "packages" attribute: the console plugins are found through the merged Log4j2Plugins.dat cache. -->
+<Configuration status="WARN" shutdownHook="disable">
+    <Appenders>
+        <TerminalConsole name="Console">
+            <PatternLayout pattern="%highlightError{[%d{HH:mm:ss} %level]: %minecraftFormatting{%msg}%n%xEx}"/>
+        </TerminalConsole>
+        <!-- Command output and the banner: printed as they are, without time or level. -->
+        <TerminalConsole name="OutputConsole">
+            <PatternLayout pattern="%minecraftFormatting{%msg}%n"/>
+        </TerminalConsole>
+        <RollingRandomAccessFile name="File" fileName="logs/latest.log"
+                                 filePattern="logs/%d{yyyy-MM-dd}-%i.log.gz">
+            <PatternLayout pattern="[%d{HH:mm:ss}] [%t/%level] [%logger{1}]: %minecraftFormatting{%msg}{strip}%n"/>
+            <Policies>
+                <TimeBasedTriggeringPolicy/>
+                <OnStartupTriggeringPolicy/>
+            </Policies>
+            <DefaultRolloverStrategy max="14"/>
+        </RollingRandomAccessFile>
+    </Appenders>
+    <Loggers>
+        <Logger name="io.netty" level="WARN"/>
+        <Logger name="org.cloudburstmc" level="WARN"/>
+        <Logger name="org.jose4j" level="WARN"/>
+        <Logger name="Output" level="INFO" additivity="false">
+            <AppenderRef ref="OutputConsole"/>
+            <AppenderRef ref="File"/>
+        </Logger>
+        <Root level="INFO">
+            <AppenderRef ref="Console"/>
+            <AppenderRef ref="File"/>
+        </Root>
+    </Loggers>
+</Configuration>

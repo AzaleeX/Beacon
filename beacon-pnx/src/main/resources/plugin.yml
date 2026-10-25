@@ -1,0 +1,7 @@
+name: Beacon-PNX
+main: org.pnx.beacon.pnx.BeaconPnxPlugin
+version: "${version}"
+api: ["3.0.0"]
+load: STARTUP
+author: Beacon
+description: Lets players join this PowerNukkitX server through the Beacon proxy, with their real identity and IP.

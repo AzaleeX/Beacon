@@ -1,0 +1,118 @@
+package org.pnx.beacon.proxy.server;
+
+import org.pnx.beacon.api.server.ServerStatus;
+
+import java.io.IOException;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.InetSocketAddress;
+import java.net.SocketTimeoutException;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.Arrays;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ThreadLocalRandom;
+
+/**
+ * Pings servers with a RakNet unconnected ping, the same request the game's server list sends. Cheap for
+ * the backend: no session is created.
+ */
+public final class ServerPinger {
+
+    private static final byte UNCONNECTED_PING = 0x01;
+    private static final byte UNCONNECTED_PONG = 0x1C;
+    private static final byte[] MAGIC = {
+            0x00, (byte) 0xff, (byte) 0xff, 0x00, (byte) 0xfe, (byte) 0xfe, (byte) 0xfe, (byte) 0xfe,
+            (byte) 0xfd, (byte) 0xfd, (byte) 0xfd, (byte) 0xfd, 0x12, 0x34, 0x56, 0x78
+    };
+
+    private final ExecutorService executor;
+    private final long guid = ThreadLocalRandom.current().nextLong();
+
+    /** @param executor runs the blocking socket calls; virtual threads are ideal */
+    public ServerPinger(ExecutorService executor) {
+        this.executor = executor;
+    }
+
+    /** Completes with ONLINE or OFFLINE status; never completes exceptionally. */
+    public CompletableFuture<ServerStatus> ping(InetSocketAddress address, Duration timeout) {
+        return CompletableFuture.supplyAsync(() -> pingBlocking(address, timeout), executor)
+                .exceptionally(t -> offline());
+    }
+
+    ServerStatus pingBlocking(InetSocketAddress address, Duration timeout) {
+        InetSocketAddress target = address.isUnresolved()
+                ? new InetSocketAddress(address.getHostString(), address.getPort())
+                : address;
+        if (target.isUnresolved()) {
+            return offline();
+        }
+        long deadline = System.nanoTime() + timeout.toNanos();
+        try (DatagramSocket socket = new DatagramSocket()) {
+            long sentAt = System.currentTimeMillis();
+            ByteBuffer request = ByteBuffer.allocate(1 + 8 + MAGIC.length + 8);
+            request.put(UNCONNECTED_PING).putLong(sentAt).put(MAGIC).putLong(guid);
+            socket.send(new DatagramPacket(request.array(), request.capacity(), target));
+
+            byte[] buffer = new byte[2048];
+            while (true) {
+                long remainingMillis = (deadline - System.nanoTime()) / 1_000_000;
+                if (remainingMillis <= 0) {
+                    return offline();
+                }
+                socket.setSoTimeout((int) remainingMillis);
+                DatagramPacket response = new DatagramPacket(buffer, buffer.length);
+                socket.receive(response);
+                ServerStatus status = parsePong(response.getData(), response.getLength(), sentAt);
+                if (status != null) {
+                    return status;
+                }
+            }
+        } catch (SocketTimeoutException e) {
+            return offline();
+        } catch (IOException e) {
+            return offline();
+        }
+    }
+
+    /** Returns null when the datagram is not a pong to our ping. */
+    static ServerStatus parsePong(byte[] data, int length, long sentAt) {
+        ByteBuffer buf = ByteBuffer.wrap(data, 0, length);
+        if (length < 1 + 8 + 8 + MAGIC.length + 2 || buf.get() != UNCONNECTED_PONG) {
+            return null;
+        }
+        long echoedTime = buf.getLong();
+        buf.getLong(); // server guid
+        byte[] magic = new byte[MAGIC.length];
+        buf.get(magic);
+        if (!Arrays.equals(magic, MAGIC) || echoedTime != sentAt) {
+            return null;
+        }
+        int stringLength = buf.getShort() & 0xffff;
+        if (stringLength > buf.remaining()) {
+            return null;
+        }
+        String advertisement = new String(data, buf.position(), stringLength, StandardCharsets.UTF_8);
+        String[] fields = advertisement.split(";");
+        long now = System.currentTimeMillis();
+        return new ServerStatus(ServerStatus.State.ONLINE, Math.max(0, now - sentAt),
+                fields.length > 4 ? parseInt(fields[4]) : -1,
+                fields.length > 5 ? parseInt(fields[5]) : -1,
+                fields.length > 1 ? fields[1] : "",
+                now);
+    }
+
+    private static int parseInt(String value) {
+        try {
+            return Integer.parseInt(value.trim());
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    private static ServerStatus offline() {
+        return new ServerStatus(ServerStatus.State.OFFLINE, -1, -1, -1, "", System.currentTimeMillis());
+    }
+}

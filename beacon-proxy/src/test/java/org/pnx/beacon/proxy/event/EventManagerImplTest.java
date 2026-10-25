@@ -1,0 +1,76 @@
+package org.pnx.beacon.proxy.event;
+
+import org.junit.jupiter.api.Test;
+import org.pnx.beacon.api.event.Cancellable;
+import org.pnx.beacon.api.event.PostOrder;
+import org.pnx.beacon.api.event.Subscribe;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class EventManagerImplTest {
+
+    static final class TestEvent implements Cancellable {
+        final List<String> calls = Collections.synchronizedList(new ArrayList<>());
+        boolean cancelled;
+
+        @Override
+        public boolean isCancelled() {
+            return cancelled;
+        }
+
+        @Override
+        public void setCancelled(boolean cancelled) {
+            this.cancelled = cancelled;
+        }
+    }
+
+    public static final class Listener {
+        @Subscribe(order = PostOrder.LAST)
+        public void last(TestEvent event) {
+            event.calls.add("last");
+        }
+
+        @Subscribe(order = PostOrder.FIRST)
+        public void first(TestEvent event) {
+            event.calls.add("first");
+            event.setCancelled(true);
+        }
+
+        @Subscribe(ignoreCancelled = true)
+        public void skippedWhenCancelled(TestEvent event) {
+            event.calls.add("skipped");
+        }
+    }
+
+    @Test
+    void handlersRunInOrderAndFailuresAreIsolated() throws Exception {
+        EventManagerImpl events = new EventManagerImpl(Executors.newVirtualThreadPerTaskExecutor());
+        events.register(null, new Listener());
+        events.subscribe(null, TestEvent.class, PostOrder.NORMAL, event -> {
+            event.calls.add("throws");
+            throw new IllegalStateException("handler bug");
+        });
+        events.subscribe(null, Object.class, PostOrder.LATE, event -> ((TestEvent) event).calls.add("supertype"));
+
+        TestEvent event = new TestEvent();
+        TestEvent result = events.fire(event).get(5, TimeUnit.SECONDS);
+        assertSame(event, result);
+        assertEquals(List.of("first", "throws", "supertype", "last"), event.calls);
+    }
+
+    @Test
+    void eventsWithoutHandlersCompleteImmediately() {
+        EventManagerImpl events = new EventManagerImpl(command -> {
+            throw new AssertionError("must not leave the caller's thread");
+        });
+        assertTrue(events.fire("nobody listens").isDone());
+    }
+}

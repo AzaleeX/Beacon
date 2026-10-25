@@ -1,0 +1,75 @@
+name: Draft release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: Release tag (for example v1.2.3)
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and create release draft
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout release revision
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Set up Java 25
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: gradle
+
+      - name: Validate version and prepare tag
+        id: release
+        env:
+          INPUT_TAG: ${{ inputs.tag_name }}
+        shell: bash
+        run: |
+          tag_name="$INPUT_TAG"
+
+          if [[ ! "$tag_name" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "The release tag must match vMAJOR.MINOR.PATCH, for example v1.2.3."
+            exit 1
+          fi
+
+          version="${tag_name#v}"
+          echo "tag_name=$tag_name" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "target_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+          if git show-ref --verify --quiet "refs/tags/$tag_name"; then
+            tag_commit="$(git rev-list -n 1 "$tag_name")"
+            if [[ "$tag_commit" != "$GITHUB_SHA" ]]; then
+              echo "The tag $tag_name already exists on a different commit."
+              exit 1
+            fi
+          fi
+
+      - name: Build and test all modules
+        run: ./gradlew build --no-daemon "-PbeaconVersion=${{ steps.release.outputs.version }}"
+
+      - name: Create GitHub draft with generated release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ steps.release.outputs.tag_name }}
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+          TARGET_SHA: ${{ steps.release.outputs.target_sha }}
+        run: |
+          gh release create "$TAG_NAME" \
+            beacon-proxy/build/libs/Beacon.jar \
+            beacon-pnx/build/libs/Beacon-PNX.jar \
+            "beacon-api/build/libs/beacon-api-${RELEASE_VERSION}.jar" \
+            --draft \
+            --generate-notes \
+            --target "$TARGET_SHA" \
+            --title "Beacon ${TAG_NAME}"

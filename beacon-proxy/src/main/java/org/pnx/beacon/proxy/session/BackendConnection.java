@@ -1,0 +1,326 @@
+package org.pnx.beacon.proxy.session;
+
+import io.netty.bootstrap.Bootstrap;
+import io.netty.channel.EventLoop;
+import io.netty.util.concurrent.ScheduledFuture;
+import org.cloudburstmc.netty.channel.raknet.RakChannelFactory;
+import org.cloudburstmc.netty.channel.raknet.config.RakChannelOption;
+import org.cloudburstmc.protocol.bedrock.data.PlayStatus;
+import org.cloudburstmc.protocol.bedrock.netty.BedrockPacketWrapper;
+import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
+import org.cloudburstmc.protocol.bedrock.packet.ClientToServerHandshakePacket;
+import org.cloudburstmc.protocol.bedrock.packet.DisconnectPacket;
+import org.cloudburstmc.protocol.bedrock.packet.LoginPacket;
+import org.cloudburstmc.protocol.bedrock.packet.NetworkSettingsPacket;
+import org.cloudburstmc.protocol.bedrock.packet.PlayStatusPacket;
+import org.cloudburstmc.protocol.bedrock.packet.RequestNetworkSettingsPacket;
+import org.cloudburstmc.protocol.bedrock.packet.ServerToClientHandshakePacket;
+import org.cloudburstmc.protocol.bedrock.packet.TransferPacket;
+import org.pnx.beacon.proxy.auth.Crypto;
+import org.pnx.beacon.proxy.network.BedrockChannelSetup;
+import org.pnx.beacon.proxy.network.BedrockConnection;
+import org.pnx.beacon.proxy.network.NetworkTransport;
+import org.pnx.beacon.proxy.network.PacketHandler;
+import org.pnx.beacon.proxy.network.ProtocolCodecs;
+import org.pnx.beacon.proxy.server.BackendServerImpl;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import javax.crypto.SecretKey;
+import java.net.InetSocketAddress;
+import java.security.GeneralSecurityException;
+import java.security.PrivateKey;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * The proxy's connection to a backend server on behalf of one player.
+ * <p>
+ * It logs in like a game client would (network settings, login, optional encryption) and completes
+ * {@link #ready()} when the server answers {@code LOGIN_SUCCESS}. From that point everything is relayed
+ * to the player unchanged, except kicks and transfers which the player session decides about.
+ * <p>
+ * The channel lives on the player's event loop, so relaying never crosses threads.
+ */
+public final class BackendConnection implements PacketHandler {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(BackendConnection.class);
+
+    /** Largest decompressed batch accepted from a backend; the library's 10 MiB is not always enough. */
+    private static final int MAX_BATCH_BYTES = 128 * 1024 * 1024;
+
+    private enum State {
+        CONNECTING,
+        NETWORK_SETTINGS,
+        LOGIN,
+        READY,
+        CLOSED
+    }
+
+    /** Thrown through {@link #ready()} when the server could not be joined. */
+    public static final class ConnectException extends Exception {
+        public ConnectException(String message) {
+            super(message, null, false, false);
+        }
+    }
+
+    /** Callbacks into the player session, all on the event loop. */
+    interface Listener {
+        /** The server accepted the login; {@code loginSuccess} must be forwarded to the player. */
+        void onBackendReady(BackendConnection backend, BedrockPacketWrapper loginSuccess);
+
+        void onBackendPacket(BackendConnection backend, BedrockPacketWrapper wrapper);
+
+        void onBackendReadComplete(BackendConnection backend);
+
+        void onBackendTransfer(BackendConnection backend, BedrockPacketWrapper wrapper, TransferPacket transfer);
+
+        /** The server kicked the player or the connection dropped after the login completed. */
+        void onBackendLost(BackendConnection backend, String reason, boolean kicked);
+    }
+
+    private final BackendServerImpl server;
+    private final ProtocolCodecs.Codecs codecs;
+    private final LoginPacket login;
+    private final PrivateKey loginKey;
+    private final EventLoop eventLoop;
+    private final Listener listener;
+    private final CompletableFuture<Void> ready = new CompletableFuture<>();
+    private BedrockConnection connection;
+    private State state = State.CONNECTING;
+    private ScheduledFuture<?> loginTimeout;
+
+    private BackendConnection(BackendServerImpl server, ProtocolCodecs.Codecs codecs, LoginPacket login,
+                              PrivateKey loginKey, EventLoop eventLoop, Listener listener) {
+        this.server = server;
+        this.codecs = codecs;
+        this.login = login;
+        this.loginKey = loginKey;
+        this.eventLoop = eventLoop;
+        this.listener = listener;
+    }
+
+    /**
+     * Connects to {@code server} on {@code eventLoop}. Must be called on that event loop.
+     *
+     * @param loginKey private key of the identity in {@code login}, for the encryption handshake
+     */
+    static BackendConnection open(BackendServerImpl server, ProtocolCodecs.Codecs codecs, LoginPacket login,
+                                  PrivateKey loginKey, EventLoop eventLoop, NetworkTransport transport,
+                                  int connectTimeoutMillis, Listener listener) {
+        BackendConnection backend = new BackendConnection(server, codecs, login, loginKey, eventLoop, listener);
+        backend.connect(transport, connectTimeoutMillis);
+        return backend;
+    }
+
+    private void connect(NetworkTransport transport, int connectTimeoutMillis) {
+        InetSocketAddress address = server.getInfo().address();
+        if (address.isUnresolved()) {
+            address = new InetSocketAddress(address.getHostString(), address.getPort());
+            if (address.isUnresolved()) {
+                fail("cannot resolve " + address.getHostString());
+                return;
+            }
+        }
+        // Covers the whole login, not just the RakNet handshake: a server that accepts the connection but
+        // never answers must not leave the player hanging.
+        loginTimeout = eventLoop.schedule(() -> fail("login timed out"),
+                connectTimeoutMillis * 2L, TimeUnit.MILLISECONDS);
+
+        new Bootstrap()
+                .group(eventLoop)
+                .channelFactory(RakChannelFactory.client(transport.datagramChannel()))
+                .option(RakChannelOption.RAK_PROTOCOL_VERSION, codecs.raknetVersion())
+                .option(RakChannelOption.RAK_CONNECT_TIMEOUT, (long) connectTimeoutMillis)
+                .option(RakChannelOption.RAK_SESSION_TIMEOUT, 10_000L)
+                .handler(new BedrockChannelSetup(false, "backend/" + server.getName() + "/", codecs.full(),
+                        codecs.backendInbound(), this::onChannelReady))
+                .connect(address)
+                .addListener(future -> {
+                    if (!future.isSuccess()) {
+                        Throwable cause = future.cause();
+                        fail(cause == null ? "connection failed" : describe(cause));
+                    } else if (state == State.CONNECTING) {
+                        state = State.NETWORK_SETTINGS;
+                        RequestNetworkSettingsPacket request = new RequestNetworkSettingsPacket();
+                        request.setClientNetworkVersion(codecs.protocolVersion());
+                        connection.sendImmediately(request);
+                    }
+                });
+    }
+
+    private void onChannelReady(BedrockConnection connection) {
+        this.connection = connection;
+        connection.setMaxBatchBytes(MAX_BATCH_BYTES);
+        connection.setHandler(this);
+        if (state == State.CLOSED) {
+            connection.close("Cancelled");
+        }
+    }
+
+    public BackendServerImpl server() {
+        return server;
+    }
+
+    /** Completes when the server accepted the login, fails with {@link ConnectException} otherwise. */
+    public CompletableFuture<Void> ready() {
+        return ready;
+    }
+
+    public boolean isReady() {
+        return state == State.READY;
+    }
+
+    public void forward(BedrockPacketWrapper wrapper) {
+        if (state == State.READY) {
+            connection.forward(wrapper);
+        }
+    }
+
+    public void flush() {
+        if (state == State.READY) {
+            connection.flush();
+        }
+    }
+
+    public void send(BedrockPacket packet) {
+        if (state == State.READY) {
+            connection.sendImmediately(packet);
+        }
+    }
+
+    public long ping() {
+        return connection == null ? -1 : connection.ping();
+    }
+
+    /** Closes the connection; no callback fires for a close the session asked for. */
+    public void close(String reason) {
+        if (state == State.CLOSED) {
+            return;
+        }
+        boolean wasReady = state == State.READY;
+        state = State.CLOSED;
+        cancelTimeout();
+        if (!wasReady) {
+            ready.completeExceptionally(new ConnectException(reason));
+        }
+        if (connection != null) {
+            connection.close(reason);
+        }
+    }
+
+    @Override
+    public void handle(BedrockPacketWrapper wrapper) throws GeneralSecurityException {
+        BedrockPacket packet = wrapper.getPacket();
+        switch (state) {
+            case NETWORK_SETTINGS -> {
+                if (packet instanceof NetworkSettingsPacket settings) {
+                    connection.setCompression(settings.getCompressionAlgorithm());
+                    state = State.LOGIN;
+                    connection.sendImmediately(login);
+                } else if (packet instanceof PlayStatusPacket status) {
+                    fail("server refused the version: " + status.getStatus());
+                } else if (packet instanceof DisconnectPacket disconnect) {
+                    fail(disconnectMessage(disconnect));
+                }
+            }
+            case LOGIN -> {
+                if (packet instanceof ServerToClientHandshakePacket handshake) {
+                    Crypto.Handshake parsed = Crypto.readHandshakeJwt(handshake.getHandshakeWebToken());
+                    SecretKey key = Crypto.deriveKey(loginKey, parsed.serverKey(), parsed.salt());
+                    connection.enableEncryption(key);
+                    connection.sendImmediately(new ClientToServerHandshakePacket());
+                } else if (packet instanceof PlayStatusPacket status) {
+                    if (status.getStatus() == PlayStatus.LOGIN_SUCCESS) {
+                        state = State.READY;
+                        cancelTimeout();
+                        listener.onBackendReady(this, wrapper);
+                        ready.complete(null);
+                    } else {
+                        fail(describe(status.getStatus()));
+                    }
+                } else if (packet instanceof DisconnectPacket disconnect) {
+                    fail(disconnectMessage(disconnect));
+                }
+            }
+            case READY -> {
+                if (packet instanceof DisconnectPacket disconnect) {
+                    state = State.CLOSED;
+                    connection.close("Kicked");
+                    listener.onBackendLost(this, disconnectMessage(disconnect), true);
+                } else if (packet instanceof TransferPacket transfer) {
+                    listener.onBackendTransfer(this, wrapper, transfer);
+                } else {
+                    listener.onBackendPacket(this, wrapper);
+                }
+            }
+            default -> {
+                // CONNECTING / CLOSED: nothing to do with late packets.
+            }
+        }
+    }
+
+    @Override
+    public void onReadComplete() {
+        if (state == State.READY) {
+            listener.onBackendReadComplete(this);
+        }
+    }
+
+    @Override
+    public void onDisconnect(String reason) {
+        State previous = state;
+        state = State.CLOSED;
+        cancelTimeout();
+        if (previous == State.READY) {
+            listener.onBackendLost(this, "Lost connection to " + server.getName() + " (" + reason + ")", false);
+        } else if (previous != State.CLOSED) {
+            ready.completeExceptionally(new ConnectException(reason));
+        }
+    }
+
+    private void fail(String reason) {
+        if (state == State.CLOSED || state == State.READY) {
+            return;
+        }
+        state = State.CLOSED;
+        cancelTimeout();
+        LOGGER.debug("Connection to {} failed: {}", server.getName(), reason);
+        ready.completeExceptionally(new ConnectException(reason));
+        if (connection != null) {
+            connection.close(reason);
+        }
+    }
+
+    private void cancelTimeout() {
+        if (loginTimeout != null) {
+            loginTimeout.cancel(false);
+            loginTimeout = null;
+        }
+    }
+
+    private static String disconnectMessage(DisconnectPacket disconnect) {
+        String message = disconnect.getMessages() == null ? "" : disconnect.getMessages().getMessage();
+        if (message == null || message.isBlank()) {
+            return disconnect.getReason() == null ? "Disconnected" : disconnect.getReason().name();
+        }
+        return message;
+    }
+
+    private static String describe(PlayStatus status) {
+        return switch (status) {
+            case LOGIN_FAILED_CLIENT_OLD -> "the server is newer than your game version";
+            case LOGIN_FAILED_SERVER_OLD -> "the server does not support your game version yet";
+            case LOGIN_FAILED_SERVER_FULL_SUB_CLIENT -> "the server is full";
+            default -> "the server refused the login (" + status + ")";
+        };
+    }
+
+    private static String describe(Throwable cause) {
+        if (cause instanceof io.netty.channel.ConnectTimeoutException) {
+            return "the server did not answer";
+        }
+        String message = cause.getMessage();
+        return message == null || message.isBlank() ? cause.getClass().getSimpleName() : message;
+    }
+}

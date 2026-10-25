@@ -1,0 +1,266 @@
+package org.pnx.beacon.proxy.security;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonParseException;
+import org.pnx.beacon.proxy.config.BeaconConfig;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.io.IOException;
+import java.net.InetAddress;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.time.Duration;
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
+import java.util.function.LongSupplier;
+
+/**
+ * Network firewall: address and player bans (permanent or timed), an allow list for whitelist mode, and
+ * automatic bans for addresses that keep hitting the connection limits. Persisted in {@code firewall.json}.
+ */
+public final class Firewall {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger("Beacon");
+
+    public enum Type {
+        ADDRESS,
+        PLAYER
+    }
+
+    /**
+     * @param target    canonical address or range for {@link Type#ADDRESS}, lower-case name for {@link Type#PLAYER}
+     * @param xuid      the banned player's XUID when known, so a name change does not lift the ban
+     * @param expiresAt epoch milliseconds, 0 for a permanent ban
+     */
+    public record Ban(Type type, String target, String xuid, String reason, long createdAt, long expiresAt, String by,
+                      boolean automatic) {
+
+        public boolean isPermanent() {
+            return expiresAt <= 0;
+        }
+
+        boolean isExpired(long now) {
+            return expiresAt > 0 && now >= expiresAt;
+        }
+
+        boolean matches(InetAddress address) {
+            return type == Type.ADDRESS && IpRange.parse(target).map(range -> range.contains(address)).orElse(false);
+        }
+
+        boolean matches(String name, String xuid) {
+            if (type != Type.PLAYER) {
+                return false;
+            }
+            return target.equalsIgnoreCase(name)
+                    || (this.xuid != null && !this.xuid.isEmpty() && this.xuid.equals(xuid));
+        }
+    }
+
+    private record State(List<Ban> bans, List<String> allow) {
+    }
+
+    private final Path file;
+    private final LongSupplier clock;
+    private final Gson gson = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
+    private final List<Ban> bans = new CopyOnWriteArrayList<>();
+    private final List<IpRange> allow = new CopyOnWriteArrayList<>();
+    private final Map<InetAddress, Deque<Long>> violations = new ConcurrentHashMap<>();
+    /** Told about bans set or lifted by hand here, not about automatic ones nor those from another proxy. */
+    private volatile Consumer<Ban> banned = ban -> {
+    };
+    private volatile Consumer<String> unbanned = target -> {
+    };
+
+    public Firewall(Path file) {
+        this(file, System::currentTimeMillis);
+    }
+
+    Firewall(Path file, LongSupplier clock) {
+        this.file = file;
+        this.clock = clock;
+    }
+
+    /** Reads {@code firewall.json} if it exists. A damaged file is reported and left untouched. */
+    public void load() {
+        if (Files.notExists(file)) {
+            return;
+        }
+        try {
+            State state = gson.fromJson(Files.readString(file, StandardCharsets.UTF_8), State.class);
+            if (state == null) {
+                return;
+            }
+            if (state.bans() != null) {
+                state.bans().stream().filter(ban -> ban != null && ban.type() != null && ban.target() != null)
+                        .forEach(bans::add);
+            }
+            if (state.allow() != null) {
+                state.allow().forEach(entry -> IpRange.parse(entry).ifPresent(allow::add));
+            }
+        } catch (IOException | JsonParseException e) {
+            LOGGER.error("Cannot read {}: {}. Fix or delete it; bans are not enforced meanwhile.", file, e.getMessage());
+        }
+    }
+
+    private synchronized void save() {
+        State state = new State(List.copyOf(bans), allow.stream().map(IpRange::toString).toList());
+        try {
+            Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
+            Files.writeString(temporary, gson.toJson(state), StandardCharsets.UTF_8);
+            Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (IOException e) {
+            LOGGER.error("Cannot save {}: {}", file, e.getMessage());
+        }
+    }
+
+    // ------------------------------------------------------------------ checks
+
+    public Optional<Ban> findBan(InetAddress address) {
+        long now = clock.getAsLong();
+        return bans.stream().filter(ban -> !ban.isExpired(now) && ban.matches(address)).findFirst();
+    }
+
+    public Optional<Ban> findBan(String name, String xuid) {
+        long now = clock.getAsLong();
+        return bans.stream().filter(ban -> !ban.isExpired(now) && ban.matches(name, xuid)).findFirst();
+    }
+
+    /** Whether {@code address} is on the allow list (whitelist mode). */
+    public boolean isAllowed(InetAddress address) {
+        return allow.stream().anyMatch(range -> range.contains(address));
+    }
+
+    // ------------------------------------------------------------------ changes
+
+    /** Bans an address or range; {@code duration} null means permanent. Replaces a ban of the same target. */
+    public Ban banAddress(IpRange range, Duration duration, String reason, String by, boolean automatic) {
+        return add(new Ban(Type.ADDRESS, range.toString(), null, reason, clock.getAsLong(), expiry(duration), by, automatic));
+    }
+
+    public Ban banPlayer(String name, String xuid, Duration duration, String reason, String by) {
+        return add(new Ban(Type.PLAYER, name.toLowerCase(Locale.ROOT), xuid, reason, clock.getAsLong(),
+                expiry(duration), by, false));
+    }
+
+    private Ban add(Ban ban) {
+        apply(ban);
+        if (!ban.automatic()) {
+            banned.accept(ban);
+        }
+        return ban;
+    }
+
+    /** Adds a ban made elsewhere (another proxy of the cluster), without telling anyone. */
+    public void apply(Ban ban) {
+        bans.removeIf(existing -> existing.type() == ban.type() && existing.target().equalsIgnoreCase(ban.target()));
+        bans.add(ban);
+        save();
+    }
+
+    public void onChange(Consumer<Ban> banned, Consumer<String> unbanned) {
+        this.banned = banned;
+        this.unbanned = unbanned;
+    }
+
+    private long expiry(Duration duration) {
+        return duration == null ? 0 : clock.getAsLong() + duration.toMillis();
+    }
+
+    /** Lifts the ban on an address, range or player name. */
+    public boolean unban(String target) {
+        boolean removed = unbanQuietly(target);
+        if (removed) {
+            unbanned.accept(target);
+        }
+        return removed;
+    }
+
+    /** Lifts a ban without telling anyone (it was lifted on another proxy). */
+    public boolean unbanQuietly(String target) {
+        String canonical = IpRange.parse(target).map(IpRange::toString).orElse(target);
+        boolean removed = bans.removeIf(ban -> ban.target().equalsIgnoreCase(canonical));
+        if (removed) {
+            save();
+        }
+        return removed;
+    }
+
+    /** Active bans, oldest first. */
+    public List<Ban> bans() {
+        long now = clock.getAsLong();
+        return bans.stream().filter(ban -> !ban.isExpired(now)).toList();
+    }
+
+    public boolean allow(IpRange range) {
+        if (allow.contains(range)) {
+            return false;
+        }
+        allow.add(range);
+        save();
+        return true;
+    }
+
+    public boolean disallow(IpRange range) {
+        boolean removed = allow.remove(range);
+        if (removed) {
+            save();
+        }
+        return removed;
+    }
+
+    public List<IpRange> allowList() {
+        return List.copyOf(allow);
+    }
+
+    /**
+     * Counts a limit hit by {@code address}. Once it reaches the configured number within the window, the
+     * address is banned for a while and the new ban is returned. Loopback is never banned automatically.
+     */
+    public Optional<Ban> recordViolation(InetAddress address, BeaconConfig.Firewall settings) {
+        if (!settings.autoBan() || address.isLoopbackAddress()) {
+            return Optional.empty();
+        }
+        long now = clock.getAsLong();
+        long windowStart = now - settings.windowSeconds() * 1000L;
+        Deque<Long> hits = violations.computeIfAbsent(address, ignored -> new ArrayDeque<>());
+        synchronized (hits) {
+            while (!hits.isEmpty() && hits.peekFirst() < windowStart) {
+                hits.pollFirst();
+            }
+            hits.addLast(now);
+            if (hits.size() < settings.violations()) {
+                return Optional.empty();
+            }
+            hits.clear();
+        }
+        Ban ban = banAddress(IpRange.of(address), Duration.ofSeconds(settings.banSeconds()),
+                "Too many connections", "Firewall", true);
+        LOGGER.warn("Banned {} for {} s: too many connection attempts", address.getHostAddress(), settings.banSeconds());
+        return Optional.of(ban);
+    }
+
+    /** Drops expired bans and stale counters. */
+    public void cleanup(BeaconConfig.Firewall settings) {
+        long now = clock.getAsLong();
+        if (bans.removeIf(ban -> ban.isExpired(now))) {
+            save();
+        }
+        long windowStart = now - settings.windowSeconds() * 1000L;
+        violations.values().removeIf(hits -> {
+            synchronized (hits) {
+                return hits.isEmpty() || hits.peekLast() < windowStart;
+            }
+        });
+    }
+}

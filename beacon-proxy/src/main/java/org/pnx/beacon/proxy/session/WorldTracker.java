@@ -1,0 +1,150 @@
+package org.pnx.beacon.proxy.session;
+
+import org.cloudburstmc.protocol.bedrock.data.payload.common.DimensionType;
+import org.cloudburstmc.protocol.bedrock.data.payload.list.PlayerListAddEntry;
+import org.cloudburstmc.protocol.bedrock.data.payload.list.PlayerListEntry;
+import org.cloudburstmc.protocol.bedrock.data.payload.list.PlayerListRemoveEntry;
+import org.cloudburstmc.protocol.bedrock.packet.AddActorPacket;
+import org.cloudburstmc.protocol.bedrock.packet.AddItemActorPacket;
+import org.cloudburstmc.protocol.bedrock.packet.AddPaintingPacket;
+import org.cloudburstmc.protocol.bedrock.packet.AddPlayerPacket;
+import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
+import org.cloudburstmc.protocol.bedrock.packet.BossEventPacket;
+import org.cloudburstmc.protocol.bedrock.packet.ChangeDimensionPacket;
+import org.cloudburstmc.protocol.bedrock.packet.MobEffectPacket;
+import org.cloudburstmc.protocol.bedrock.packet.PlayerListPacket;
+import org.cloudburstmc.protocol.bedrock.packet.RemoveActorPacket;
+import org.cloudburstmc.protocol.bedrock.packet.RemoveObjectivePacket;
+import org.cloudburstmc.protocol.bedrock.packet.SetDisplayObjectivePacket;
+import org.cloudburstmc.protocol.bedrock.packet.StartGamePacket;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * What a server put on the player's screen that the next server would not take away: entities, player
+ * list entries, boss bars, scoreboard objectives, effects. A fast switch removes it all; the client keeps
+ * its world otherwise. Also remembers the ids and dimension of the client's first world.
+ * <p>
+ * Only used when fast switching is on; it reads the packets listed in {@link #TRACKED}.
+ */
+final class WorldTracker {
+
+    static final Set<Class<? extends BedrockPacket>> TRACKED = Set.of(StartGamePacket.class, AddActorPacket.class,
+            AddPlayerPacket.class, AddItemActorPacket.class, AddPaintingPacket.class, RemoveActorPacket.class,
+            PlayerListPacket.class, BossEventPacket.class, SetDisplayObjectivePacket.class, RemoveObjectivePacket.class,
+            MobEffectPacket.class, ChangeDimensionPacket.class);
+
+    private final Set<Long> entities = new LinkedHashSet<>();
+    private final Set<UUID> listed = new LinkedHashSet<>();
+    private final Set<Long> bossBars = new LinkedHashSet<>();
+    private final Set<String> objectives = new LinkedHashSet<>();
+    private final Set<Integer> effects = new HashSet<>();
+
+    /** The ids the client knows itself by: those of its first StartGame. */
+    long clientRuntimeId = -1;
+    long clientUniqueId = -1;
+    DimensionType dimension;
+    /** What the client locked in with its first StartGame. */
+    StartGameLock lock;
+
+    /** Updates the record with a packet as the client receives it (ids already swapped). */
+    void observe(BedrockPacket packet) {
+        switch (packet) {
+            case StartGamePacket start -> {
+                if (clientRuntimeId < 0) {
+                    clientRuntimeId = start.getRuntimeID();
+                    clientUniqueId = start.getEntityID();
+                    lock = StartGameLock.of(start);
+                }
+                dimension = start.getSettings().getSpawnSettings().getDimension();
+            }
+            case AddActorPacket add -> entities.add(add.getTargetActorID());
+            case AddPlayerPacket add -> entities.add(add.getTargetActorID());
+            case AddItemActorPacket add -> entities.add(add.getTargetActorID());
+            case AddPaintingPacket add -> entities.add(add.getTargetActorID());
+            case RemoveActorPacket remove -> entities.remove(remove.getTargetActorID());
+            case PlayerListPacket list -> {
+                for (PlayerListEntry entry : list.getEntries()) {
+                    if (entry instanceof PlayerListAddEntry add) {
+                        listed.add(add.getUuid());
+                    } else if (entry instanceof PlayerListRemoveEntry remove) {
+                        listed.remove(remove.getUuid());
+                    }
+                }
+            }
+            case BossEventPacket boss -> {
+                switch (boss.getEventType()) {
+                    case ADD -> bossBars.add(boss.getTargetActorID());
+                    case REMOVE -> bossBars.remove(boss.getTargetActorID());
+                    default -> {
+                    }
+                }
+            }
+            case SetDisplayObjectivePacket display -> objectives.add(display.getObjectiveName());
+            case RemoveObjectivePacket remove -> objectives.remove(remove.getObjectiveName());
+            case MobEffectPacket effect -> {
+                if (effect.getTargetRuntimeID() == clientRuntimeId) {
+                    if (effect.getEvent() == MobEffectPacket.Event.REMOVE) {
+                        effects.remove(effect.getEffectID());
+                    } else {
+                        effects.add(effect.getEffectID());
+                    }
+                }
+            }
+            case ChangeDimensionPacket change -> dimension = change.getDimension();
+            default -> {
+            }
+        }
+    }
+
+    /** Packets that take the previous server's things off the screen, then forget them. */
+    List<BedrockPacket> clear() {
+        List<BedrockPacket> packets = new ArrayList<>();
+        for (long entity : entities) {
+            if (entity == clientUniqueId) {
+                continue;
+            }
+            RemoveActorPacket remove = new RemoveActorPacket();
+            remove.setTargetActorID(entity);
+            packets.add(remove);
+        }
+        if (!listed.isEmpty()) {
+            PlayerListPacket list = new PlayerListPacket();
+            for (UUID uuid : listed) {
+                PlayerListRemoveEntry entry = new PlayerListRemoveEntry();
+                entry.setUuid(uuid);
+                list.getEntries().add(entry);
+            }
+            packets.add(list);
+        }
+        for (long boss : bossBars) {
+            BossEventPacket hide = new BossEventPacket();
+            hide.setTargetActorID(boss);
+            hide.setEventType(org.cloudburstmc.protocol.bedrock.data.payload.boss.BossEventUpdateType.REMOVE);
+            packets.add(hide);
+        }
+        for (String objective : objectives) {
+            RemoveObjectivePacket remove = new RemoveObjectivePacket();
+            remove.setObjectiveName(objective);
+            packets.add(remove);
+        }
+        for (int effect : effects) {
+            MobEffectPacket remove = new MobEffectPacket();
+            remove.setTargetRuntimeID(clientRuntimeId);
+            remove.setEvent(MobEffectPacket.Event.REMOVE);
+            remove.setEffectID(effect);
+            packets.add(remove);
+        }
+        entities.clear();
+        listed.clear();
+        bossBars.clear();
+        objectives.clear();
+        effects.clear();
+        return packets;
+    }
+}

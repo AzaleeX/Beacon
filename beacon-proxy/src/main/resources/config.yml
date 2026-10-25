@@ -1,0 +1,369 @@
+# ---------------------------------------------------------------------------
+#  Beacon - Bedrock proxy built for PowerNukkitX
+# ---------------------------------------------------------------------------
+config-version: 1
+
+listener:
+  # Address and UDP port players connect to.
+  host: "0.0.0.0"
+  port: 19132
+  # Shown in the server list. Placeholders: {online}, {max}, {version}.
+  motd: "§bBeacon §7Network"
+  sub-motd: "Beacon"
+  # Players allowed on the proxy at once. Players with beacon.bypass.full can still join.
+  max-players: 500
+
+# Verify every player's identity against Xbox Live. Keep it on unless you know why you turn it off.
+online-mode: true
+
+# Encrypt traffic between players and the proxy.
+encryption: true
+
+# Compression between players and the proxy: zlib or snappy.
+compression: zlib
+
+# Backend servers. Names are used by /server and by the lists below.
+servers:
+  lobby:
+    address: "127.0.0.1:19133"
+    # When true, players need the permission beacon.server.<name> to join this server.
+    restricted: false
+
+# Groups of servers that do the same job (several lobbies, several game servers...). A group name can
+# be used anywhere a server name can: "try", "fallback.servers", "forced-hosts" and /server.
+groups: {}
+#  lobbies: [lobby, lobby2]
+
+routing:
+  # How a server is picked inside a group:
+  #   least-players  - the server with the fewest players (spreads the load)
+  #   lowest-latency - the server that answered the last health check the fastest
+  #   random         - any of them
+  #   first          - the first one listed that is up
+  strategy: least-players
+  # Avoid servers that report being full, unless every server of the group is full.
+  skip-full: true
+
+# Servers (or groups) tried, in order, when a player joins.
+try:
+  - lobby
+
+fallback:
+  # When a server kicks a player or goes down, move the player to another server instead of
+  # disconnecting them.
+  enabled: true
+  # Servers used as fallback, in order. Empty means the "try" list.
+  servers: []
+  # When a server goes down (crash, restart), send its players back to it as soon as it is up again.
+  rejoin: true
+  # Seconds to wait for the server to come back before giving up.
+  rejoin-timeout: 300
+
+# Send players to a specific server depending on the address they joined with.
+forced-hosts: {}
+#  "survival.example.com": survival
+
+forwarding:
+  # How the player's identity and real IP reach your servers:
+  #   beacon   - signed with the secret below. Install Beacon-PNX on every PowerNukkitX server and put
+  #              the same secret in its config. Nobody can bypass the proxy to join your servers.
+  #   waterdog - WaterdogPE-compatible claims only (Waterdog_IP / Waterdog_XUID). Not signed: firewall
+  #              your servers so only the proxy can reach them.
+  #   none     - nothing is forwarded. Servers see the proxy's IP.
+  mode: beacon
+  secret: "{{SECRET}}"
+  # Also add the Waterdog_IP / Waterdog_XUID claims in beacon mode, for plugins that read them.
+  waterdog-claims: true
+
+transfer:
+  # Switching servers reconnects the player through the proxy. This is the address the player is sent
+  # back to. Leave empty to reuse the address the player joined with.
+  public-address: ""
+  # How long a pending server switch stays valid, in seconds.
+  ticket-lifetime: 30
+  # How players change servers:
+  #   fast      - the connection stays and the world is swapped in place, like WaterdogPE (default).
+  #               Every server must run the same PowerNukkitX version and custom content. If a fast
+  #               switch fails or takes longer than fast-timeout seconds, Beacon falls back to reconnect.
+  #               Servers that send chunks differently (other PowerNukkitX version) always use reconnect.
+  #   reconnect - the client reconnects through the proxy (a short loading screen). Always works.
+  mode: fast
+  fast-timeout: 10
+
+network:
+  # Network threads. 0 means twice the number of CPU cores.
+  threads: 0
+  # Use epoll (Linux) or kqueue (macOS) when available.
+  native-transport: true
+  # Milliseconds to wait for a backend server to answer the connection.
+  connect-timeout: 5000
+  # Seconds a player may take to complete the login before being disconnected.
+  login-timeout: 30
+  # Let players whose game version is newer than Beacon knows join. Only the few packets Beacon reads
+  # must keep their layout, which is almost always the case across minor game updates.
+  accept-newer-protocols: true
+  # Enable when Beacon sits behind a load balancer that sends the PROXY protocol header.
+  proxy-protocol: false
+  # Maximum RakNet packets per second from a single address.
+  packet-limit: 8000
+
+security:
+  # Simultaneous connections allowed from a single IP address. 0 disables the limit.
+  max-connections-per-ip: 5
+  # Login attempts allowed per IP address per minute. 0 disables the limit.
+  logins-per-minute: 20
+
+scaling:
+  # Auto scaling: Beacon starts PowerNukkitX servers for a group when it gets busy and stops the ones
+  # that stay empty. A scaled group is used like any group (try, /server minigames...).
+  enabled: false
+  # Seconds between two scaling checks.
+  check-interval: 5
+  groups: {}
+  #  minigames:
+  #    # A ready server folder: pnx.jar, pnx.yml, worlds, plugins/Beacon-PNX.jar with its config...
+  #    # {{PORT}} and {{NAME}} are filled in its .yml/.properties/.json files, and pnx.yml gets the port.
+  #    template: "templates/minigame"
+  #    directory: "servers"
+  #    command: ["java", "-Xmx1G", "--add-opens", "java.base/java.lang=ALL-UNNAMED", "--add-opens", "java.base/java.io=ALL-UNNAMED", "-jar", "pnx.jar", "--port", "{port}"]
+  #    host: "127.0.0.1"
+  #    ports: "19500-19599"
+  #    min: 1
+  #    max: 5
+  #    # Add a server when 80 % of the group's slots are taken.
+  #    scale-up-at: 0.8
+  #    # Stop a server empty for this long (never below min).
+  #    idle-seconds: 300
+  #    # Slots of a server that does not report its limit.
+  #    players-per-server: 20
+  #    start-timeout: 120
+  #    delete-on-stop: true
+  #    stop-on-shutdown: true
+
+cluster:
+  # Several Beacon proxies in front of the same servers, acting as one network: shared player list and
+  # count, duplicate logins kicked, and bans, maintenance, alerts, whitelist, shared data and server
+  # switches copied between them. Use it with DNS round-robin or a UDP load balancer.
+  enabled: false
+  # Unique name of this proxy.
+  name: "proxy-1"
+  host: "0.0.0.0"
+  port: 19400
+  # Must be the same on every proxy: copy this one to the others.
+  secret: "{{CLUSTER_SECRET}}"
+  # host:port of the other proxies' cluster port.
+  peers: []
+  # Show the whole cluster's player count in the server list.
+  shared-player-count: true
+
+accounts:
+  # Beacon keeps one account per player for the whole network (/seen) and offers two-factor
+  # authentication (/2fa setup) with any authenticator app; anyone can turn it on for themselves.
+  # Players holding the permission below MUST use it. Until they type their code they cannot use
+  # commands or chat, and Beacon-PNX freezes them on the server. Operators hold every permission, so
+  # they are concerned too. Example: "beacon.2fa.required", given to a staff group. Empty: nobody is forced.
+  two-factor-permission: ""
+  # Days an address stays trusted after a correct code (0: ask on every connection).
+  trust-days: 7
+  # Seconds a player has to type their code before being disconnected.
+  verify-timeout: 120
+
+queue:
+  # A player asking for a full server (/server) waits in its line and is sent over as soon as there is
+  # room, highest priority first. Players with beacon.queue.bypass skip the line.
+  enabled: true
+  # Priority of the players holding each permission; the highest one they hold counts.
+  priorities: {}
+  #  beacon.priority.vip: 10
+  #  beacon.priority.staff: 100
+  # Slots above listener.max-players for players with a priority, when the network is full.
+  reserved-slots: 0
+
+firewall:
+  # Addresses that keep hitting the connection or login limits are banned for a while.
+  auto-ban:
+    enabled: true
+    # Limit hits within "window" seconds that trigger a ban.
+    violations: 10
+    window: 60
+    # Seconds the address stays banned.
+    duration: 900
+  # When true, only addresses listed with /firewall allow can connect.
+  whitelist-mode: false
+  geo:
+    # Free DB-IP "Lite" databases (https://db-ip.com/db/lite.php), CSV or CSV.gz, in Beacon's folder:
+    # "IP to Country Lite" and "IP to ASN Lite". Empty: no country or ASN rules.
+    country-database: ""
+    asn-database: ""
+    # ISO country codes. allow-countries not empty = only these countries can join.
+    allow-countries: []
+    deny-countries: []
+    # AS numbers to refuse, e.g. hosting providers that bots and VPNs use: [16276, 24940]
+    deny-asns: []
+  blocklists:
+    # Reputation lists refused at once: local files or https URLs, one address or range per line.
+    # Example: "https://iplists.firehol.org/files/firehol_level1.netset"
+    sources: []
+    refresh-hours: 12
+  anti-bot:
+    # Above this many new connections in one second, the network enters attack mode: only players who
+    # already played here can join, for attack-minutes. Players with beacon.antibot.bypass always can.
+    enabled: true
+    connections-per-second: 30
+    attack-minutes: 5
+
+maintenance:
+  # Server-list entry while the whole network is in maintenance. Turn maintenance on and off with
+  # /maintenance; the state survives restarts. Players with beacon.maintenance.bypass can still join.
+  motd: "§cMaintenance"
+  sub-motd: "Back soon"
+
+api:
+  # REST API and WebSocket event stream for panels, bots and monitoring. See the README.
+  enabled: false
+  host: "127.0.0.1"
+  port: 8080
+  # Send it as "Authorization: Bearer <token>". Keep it secret.
+  token: "{{API_TOKEN}}"
+
+console:
+  # Big logo when Beacon starts.
+  banner: true
+  # Layout of each console line. Placeholders: {time}, {level}, {logger}, {thread}, {message}.
+  # § colour codes work everywhere.
+  format: "§8[§7{time}§8] {level} §8» §r{message}"
+  time-format: "HH:mm:ss"
+  # Text shown for each level, colours included.
+  levels:
+    TRACE: "§8TRACE"
+    DEBUG: "§7DEBUG"
+    INFO: "§bINFO "
+    WARN: "§eWARN "
+    ERROR: "§cERROR"
+  # false prints plain text, for consoles that cannot show colours.
+  colors: true
+  prompt: "§bbeacon §8» §r"
+  # Window title, refreshed every few seconds. Placeholders: {version}, {online}, {max}, {servers_online},
+  # {servers}, {uptime}, {maintenance}. Empty to leave the title alone.
+  title: "Beacon {version} | {online}/{max} players | {servers_online}/{servers} servers{maintenance}"
+
+health-check:
+  # Ping every backend server periodically; offline servers are skipped when routing players.
+  enabled: true
+  interval: 10
+  # Milliseconds before a ping counts as failed.
+  timeout: 2000
+  # Linked servers (see "link") running below this TPS are avoided when routing players. 0 turns it off.
+  min-tps: 15.0
+  # Move the players of a linked server as soon as its process dies, instead of after their ~10 s timeout.
+  evacuate-on-crash: true
+
+link:
+  # Direct channel with the Beacon-PNX plugin of each server: live health (TPS, memory), instant crash
+  # detection, messages between plugins, shared data and remote console commands. Servers prove they know
+  # forwarding.secret before anything is accepted.
+  enabled: true
+  host: "0.0.0.0"
+  port: 19300
+
+# ---------------------------------------------------------------------------
+#  NetherNet (WebRTC) - second transport next to RakNet
+# ---------------------------------------------------------------------------
+nethernet:
+  # Bedrock 1.26.60+ (protocol 2225) speaks WebRTC ("NetherNet") instead of RakNet. With this on,
+  # players reach Beacon at one address: signaling rides HTTP(S) on the TCP port below while the UDP
+  # side of it stays RakNet's, so one forward serves both transports.
+  enabled: true
+  # TCP port of the signaling endpoint, usually the listener port. Forward it as TCP, next to the
+  # listener's UDP port, and open the UDP "webrtc-port" below too.
+  port: 19132
+  # UDP port where every WebRTC peer's media meets (ICE/DTLS), next to the listener's RakNet port.
+  webrtc-port: 19136
+  # The public addresses announced to joining players, e.g. ["play.example.com"] or
+  # ["203.0.113.7:19136"]. Empty: what the machine's own interfaces can gather. When at least one is
+  # set, STUN discovery is off.
+  advertise-addresses: []
+  # STUN servers that find this network's public address on webrtc-port. Example:
+  # ["stun:stun.l.google.com:19302"]. Ignored when advertise-addresses is set.
+  stun-servers: []
+  # TURN servers for strict NATs, credentials in the URL: "turn:user:pass@turn.example.com:3478".
+  ice-servers: []
+  # Name the identity key of "nethernet-identity.pem" (created on first start) carries. Players pin
+  # the key, so the file decides whether they see the trust prompt again: keep it.
+  identity-domain: "beacon"
+  # Signaling connections one address may hold at once. Players behind one NAT share it, so raise it
+  # for households behind a router or LAN parties.
+  max-connections-per-address: 8
+  # How many joins may wait for a WebRTC answer at once.
+  max-pending-joins: 64
+  # TLS key and certificate (PEM) served on the signaling port, relative to Beacon's folder.
+  # Without TLS signaling is plaintext, which retail clients only accept after the player confirms a
+  # one-time trust prompt; with TLS, plaintext requests are refused where TLS is served.
+  # Example:
+  #   certificate: "certs/fullchain.pem"
+  #   key: "certs/privkey.pem"
+  certificate: ""
+  key: ""
+  password: ""
+
+pairing:
+  # With no secret set, Beacon-PNX asks this proxy for one ("pairing"). A request from a server on
+  # this machine is accepted at once; anything else waits for "pair accept <id>" on the console.
+  auto-accept-local: true
+
+permissions:
+  # Player names or XUIDs that have every permission.
+  operators: []  # Permissions every player has.
+  default:
+    - beacon.command.server
+    - beacon.command.hub
+    - beacon.command.queue
+  # Groups give their permissions to the players listed (names or XUIDs). "beacon.*" grants everything.
+  groups: {}
+  #  vip:
+  #    permissions: [beacon.priority.vip, beacon.server.vip-lobby]
+  #    players: [Steve, "2535412345678901"]
+
+messages:
+  prefix: "§b[Beacon] §r"
+  proxy-full: "§cThe network is full. Try again later."
+  no-server-available: "§cNo server is available right now. Try again in a moment."
+  server-unreachable: "§cThe server {server} cannot be reached."
+  moved-to-fallback: "§eYou were moved to §6{server}§e: §r{reason}"
+  rejoin-waiting: "§7You will be sent back to §6{server}§7 as soon as it is up again."
+  rejoined: "§a{server} is back up: welcome back!"
+  msg-sent: "§7[§fme §8→ §f{player}§8@{server}§7] §f{message}"
+  msg-received: "§7[§f{player}§8@{server} §8→ §fme§7] §f{message}"
+  msg-not-online: "§c{player} is not online."
+  msg-self: "§cYou cannot message yourself."
+  msg-no-reply: "§cNobody to answer: no private message yet."
+  staff-chat: "§b[Staff] §f{player}§8@{server}§7: §f{message}"
+  kicked: "§cDisconnected from {server}: §r{reason}"
+  connecting: "§7Connecting to §6{server}§7..."
+  already-connected: "§cYou are already connected to {server}."
+  unknown-server: "§cUnknown server: {server}"
+  no-permission: "§cYou do not have permission to do that."
+  logged-in-elsewhere: "§cYou logged in from another location."
+  login-timeout: "§cLogin timed out."
+  auth-failed: "§cCould not verify your Xbox Live identity. Restart the game and try again."
+  outdated-client: "§cYour game is outdated. Please update Minecraft."
+  outdated-server: "§cThe network does not support this game version yet."
+  shutdown: "§cThe proxy has stopped."
+  maintenance: "§cThe network is under maintenance.\n§7Come back in a moment!"
+  maintenance-server: "§c{server} is under maintenance."
+  maintenance-countdown: "§eMaintenance starts in §6{time}§e."
+  maintenance-moved: "§e{server} is going under maintenance, you were moved to §6{target}§e."
+  banned: "§cYou are banned from this network.\n§7Reason: §f{reason}\n§7Expires: §f{expires}"
+  restarting: "§eThe proxy is restarting. Join again in a few seconds."
+  queue-joined: "§e{server} is full. You are §6#{position}§e in the queue; stay here, you will be sent over."
+  queue-position: "§7Queue for §6{server}§7: §f#{position}§7/§f{size}"
+  queue-ready: "§aA slot opened on §6{server}§a!"
+  geo-blocked: "§cConnections from your country are not allowed on this network."
+  asn-blocked: "§cConnections from your network provider (VPN or hosting) are not allowed."
+  attack-mode: "§cThe network is protecting itself from an attack.\n§7New players cannot join right now; try again in a few minutes."
+  whitelist: "§cThis network is whitelisted.\n§7Ask an administrator to add you."
+  2fa-prompt: "§e§lTwo-factor authentication: §r§etype §f/2fa <code> §ewith the code of your authenticator app."
+  2fa-setup-required: "§e§lYour rank requires two-factor authentication. §r§eType §f/2fa setup §eto turn it on."
+  2fa-locked: "§cVerify your account first: §f/2fa <code>"
+  2fa-verified: "§aAccount verified. Welcome back!"
+  2fa-timeout: "§cTwo-factor authentication timed out."

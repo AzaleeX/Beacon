@@ -1,0 +1,31 @@
+# Beacon-PNX - connects this PowerNukkitX server to a Beacon proxy.
+
+# Same value as "forwarding.secret" in Beacon's config.yml. Leave the placeholder and the server asks
+# the proxy of this machine for one at startup ("pairing"); set link.address accordingly.
+secret: "paste-the-secret-from-beacon-config-yml"
+
+# Pairing: with no secret set above, this server sends a pairing request to the Beacon proxy. One from
+# a server on the same machine is accepted automatically; anything else waits for approval with
+# 'pair accept <id>' on the proxy console. Turn it off (and set a secret) to never join without one.
+pairing: true
+
+# Refuse players that did not join through Beacon. Keep this on: with it off, anyone able to reach this
+# server directly can join under any name.
+require-forwarding: true
+
+# Seconds a forwarded login stays valid. Keep the clocks of the proxy and this server in sync (NTP).
+max-age: 30
+
+# Make Player#getAddress return the player's real IP, so IP bans, logs and plugins see it.
+# Side effect: Player#getPing returns -1 for players that joined through the proxy.
+override-player-address: true
+
+kick-message: "§cPlease join through the network address."
+
+link:
+  # Connects to Beacon's link (the "link" section of Beacon's config.yml): live health (TPS, memory),
+  # instant crash detection, messages between plugins, shared data and remote console commands.
+  enabled: true
+  address: "127.0.0.1:19300"
+  # Name of this server in Beacon's config.yml. Empty: Beacon finds it from this server's port.
+  server-name: ""
