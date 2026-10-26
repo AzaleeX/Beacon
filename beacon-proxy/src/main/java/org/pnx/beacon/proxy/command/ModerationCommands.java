@@ -114,18 +114,18 @@ final class ModerationCommands {
                 List<IpRange> allowed = firewall.allowList();
                 source.sendMessage(String.join("\n",
                         "§b§lFirewall",
-                        " §8» §7Whitelist mode " + (settings.whitelistMode() ? "§aon" : "§8off")
+                        " §8» §bWhitelist mode " + (settings.whitelistMode() ? "§aon" : "§8off")
                                 + " §8(" + allowed.size() + " allowed range(s))",
-                        " §8» §7Auto-ban " + (settings.autoBan()
+                        " §8» §bAuto-ban " + (settings.autoBan()
                                 ? "§aon §8(" + settings.violations() + " hits in " + settings.windowSeconds() + " s, banned "
                                 + Durations.format(Duration.ofSeconds(settings.banSeconds())) + ")" : "§8off"),
-                        " §8» §7Bans §f" + firewall.bans().size() + " §8(" + automatic + " automatic)",
-                        " §8» §7GeoIP §f" + (proxy.shield().hasCountries() ? "countries" : "§8no countries") + " §8/ §f"
+                        " §8» §bBans §f" + firewall.bans().size() + " §8(" + automatic + " automatic)",
+                        " §8» §bGeoIP §f" + (proxy.shield().hasCountries() ? "countries" : "§8no countries") + " §8/ §f"
                                 + (proxy.shield().hasAsns() ? "ASN" : "§8no ASN") + "   §7Blocklists §f"
                                 + proxy.shield().blocklistSize() + " range(s)",
-                        " §8» §7Attack mode " + (proxy.shield().antiBot().isUnderAttack() ? "§con" : "§aoff"),
-                        allowed.isEmpty() ? " §8» §7Allow list §8empty"
-                                : " §8» §7Allow list §f" + String.join("§8, §f", allowed.stream().map(IpRange::toString).toList())));
+                        " §8» §bAttack mode " + (proxy.shield().antiBot().isUnderAttack() ? "§con" : "§aoff"),
+                        allowed.isEmpty() ? " §8» §bAllow list §8empty"
+                                : " §8» §bAllow list §f" + String.join("§8, §f", allowed.stream().map(IpRange::toString).toList())));
             }
             case "allow", "disallow" -> {
                 Optional<IpRange> range = args.length > 1 ? IpRange.parse(args[1]) : Optional.empty();

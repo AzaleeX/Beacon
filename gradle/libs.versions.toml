@@ -8,6 +8,8 @@ nethernet = "2.0.0.CR6-SNAPSHOT"
 libdatachannel = "0.24.6.0-20261022.190039-8"
 netty = "4.2.19.Final"
 powernukkitx = "3.0.5-SNAPSHOT"
+sqlite-jdbc = "3.47.1.0"
+mysql-connector = "9.1.0"
 jose4j = "0.9.7"
 snakeyaml = "2.7"
 gson = "2.14.0"
@@ -40,6 +42,8 @@ tca = { module = "net.minecrell:terminalconsoleappender", version.ref = "tca" }
 jline-reader = { module = "org.jline:jline-reader", version.ref = "jline" }
 jline-terminal-jni = { module = "org.jline:jline-terminal-jni", version.ref = "jline" }
 junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
+sqlite-jdbc = { module = "org.xerial:sqlite-jdbc", version.ref = "sqlite-jdbc" }
+mysql-connector = { module = "com.mysql:mysql-connector-j", version.ref = "mysql-connector" }
 
 [plugins]
 shadow = { id = "com.gradleup.shadow", version.ref = "shadow" }

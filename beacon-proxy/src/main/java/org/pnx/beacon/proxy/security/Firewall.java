@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParseException;
 import org.pnx.beacon.proxy.config.BeaconConfig;
+import org.pnx.beacon.proxy.store.SqlDatabase;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -73,8 +74,10 @@ public final class Firewall {
     private final Path file;
     private final LongSupplier clock;
     private final Gson gson = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
+    private final Gson compact = new Gson();
     private final List<Ban> bans = new CopyOnWriteArrayList<>();
     private final List<IpRange> allow = new CopyOnWriteArrayList<>();
+    private SqlDatabase database = SqlDatabase.disabled();
     private final Map<InetAddress, Deque<Long>> violations = new ConcurrentHashMap<>();
     /** Told about bans set or lifted by hand here, not about automatic ones nor those from another proxy. */
     private volatile Consumer<Ban> banned = ban -> {
@@ -91,6 +94,11 @@ public final class Firewall {
         this.clock = clock;
     }
 
+    /** Puts the bans on SQL; called before {@link #load()}, with the database chosen in config. */
+    public void attachDatabase(SqlDatabase database) {
+        this.database = database;
+    }
+
     /** Reads {@code firewall.json} if it exists. A damaged file is reported and left untouched. */
     public void load() {
         if (Files.notExists(file)) {
@@ -98,19 +106,55 @@ public final class Firewall {
         }
         try {
             State state = gson.fromJson(Files.readString(file, StandardCharsets.UTF_8), State.class);
-            if (state == null) {
-                return;
-            }
-            if (state.bans() != null) {
-                state.bans().stream().filter(ban -> ban != null && ban.type() != null && ban.target() != null)
-                        .forEach(bans::add);
-            }
-            if (state.allow() != null) {
-                state.allow().forEach(entry -> IpRange.parse(entry).ifPresent(allow::add));
+            if (state != null) {
+                if (state.bans() != null) {
+                    state.bans().stream().filter(ban -> ban != null && ban.type() != null && ban.target() != null)
+                            .forEach(bans::add);
+                }
+                if (state.allow() != null) {
+                    state.allow().forEach(entry -> IpRange.parse(entry).ifPresent(allow::add));
+                }
             }
         } catch (IOException | JsonParseException e) {
             LOGGER.error("Cannot read {}: {}. Fix or delete it; bans are not enforced meanwhile.", file, e.getMessage());
         }
+        if (database.enabled()) {
+            loadBansFromDatabase();
+        }
+    }
+
+    /**
+     * With a database, the {@code beacon_bans} table holds the bans and {@code firewall.json} keeps
+     * only the allow list. When the table is empty and the JSON file had bans, they are imported once.
+     */
+    private void loadBansFromDatabase() {
+        Map<String, String> rows = database.read("beacon_bans");
+        if (rows.isEmpty()) {
+            if (!bans.isEmpty()) {
+                bans.forEach(this::store);
+                LOGGER.info("{} ban(s) imported from firewall.json into the database", bans.size());
+            }
+            return;
+        }
+        rows.forEach((key, json) -> {
+            try {
+                Ban ban = compact.fromJson(json, Ban.class);
+                if (ban == null || ban.type() == null || ban.target() == null) {
+                    LOGGER.warn("Ignoring a damaged database ban row {}", key);
+                    return;
+                }
+                bans.removeIf(existing -> existing.type() == ban.type()
+                        && existing.target().equalsIgnoreCase(ban.target()));
+                bans.add(ban);
+            } catch (RuntimeException e) {
+                LOGGER.warn("Ignoring a damaged database ban row {}: {}", key, e.getMessage());
+            }
+        });
+    }
+
+    /** Writes one ban row: one row per type and target, so replacing a ban is a plain upsert. */
+    private void store(Ban ban) {
+        database.upsert("beacon_bans", ban.type().name() + ":" + ban.target(), compact.toJson(ban));
     }
 
     private synchronized void save() {
@@ -166,6 +210,9 @@ public final class Firewall {
         bans.removeIf(existing -> existing.type() == ban.type() && existing.target().equalsIgnoreCase(ban.target()));
         bans.add(ban);
         save();
+        if (database.enabled()) {
+            store(ban);
+        }
     }
 
     public void onChange(Consumer<Ban> banned, Consumer<String> unbanned) {
@@ -189,11 +236,17 @@ public final class Firewall {
     /** Lifts a ban without telling anyone (it was lifted on another proxy). */
     public boolean unbanQuietly(String target) {
         String canonical = IpRange.parse(target).map(IpRange::toString).orElse(target);
-        boolean removed = bans.removeIf(ban -> ban.target().equalsIgnoreCase(canonical));
-        if (removed) {
-            save();
+        List<Ban> removed = bans.stream()
+                .filter(ban -> ban.target().equalsIgnoreCase(canonical)).toList();
+        if (removed.isEmpty()) {
+            return false;
         }
-        return removed;
+        bans.removeAll(removed);
+        save();
+        if (database.enabled()) {
+            removed.forEach(ban -> database.delete("beacon_bans", ban.type().name() + ":" + ban.target()));
+        }
+        return true;
     }
 
     /** Active bans, oldest first. */
@@ -253,8 +306,13 @@ public final class Firewall {
     /** Drops expired bans and stale counters. */
     public void cleanup(BeaconConfig.Firewall settings) {
         long now = clock.getAsLong();
-        if (bans.removeIf(ban -> ban.isExpired(now))) {
+        List<Ban> expired = bans.stream().filter(ban -> ban.isExpired(now)).toList();
+        if (!expired.isEmpty()) {
+            bans.removeAll(expired);
             save();
+            if (database.enabled()) {
+                expired.forEach(ban -> database.delete("beacon_bans", ban.type().name() + ":" + ban.target()));
+            }
         }
         long windowStart = now - settings.windowSeconds() * 1000L;
         violations.values().removeIf(hits -> {

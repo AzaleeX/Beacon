@@ -464,11 +464,44 @@ public final class ConfigLoader {
         Section pairingSection = root.section("pairing");
         BeaconConfig.Pairing pairing = new BeaconConfig.Pairing(pairingSection.bool("auto-accept-local", true));
 
+        Section databaseSection = root.section("database");
+        String databaseType = databaseSection.string("type", "none").trim().toLowerCase(Locale.ROOT);
+        if (!databaseType.equals("none") && !databaseType.equals("sqlite") && !databaseType.equals("mysql")) {
+            error("database.type", "must be none, sqlite or mysql");
+        }
+        if (databaseType.equals("mysql")) {
+            if (databaseSection.string("host", "").trim().isEmpty()) {
+                error("database.host", "is required when database.type is mysql");
+            }
+            if (databaseSection.string("name", "").trim().isEmpty()) {
+                error("database.name", "is required when database.type is mysql");
+            }
+        }
+        BeaconConfig.Database database = new BeaconConfig.Database(databaseType,
+                databaseSection.string("file", "beacon.db").trim(),
+                databaseSection.string("host", "127.0.0.1").trim(),
+                databaseSection.integer("port", 3306, 1, 65535),
+                databaseSection.string("name", "beacon").trim(),
+                databaseSection.string("user", "beacon").trim(),
+                databaseSection.string("password", ""));
+
+        Section motdsSection = root.section("motds");
+        Map<String, BeaconConfig.Motd> motds = new LinkedHashMap<>();
+        for (String key : motdsSection.keys()) {
+            if (!motdsSection.isSection(key)) {
+                error("motds." + key, "must be a section with a motd and a sub-motd");
+                continue;
+            }
+            Section entry = motdsSection.section(key);
+            motds.put(key.toLowerCase(Locale.ROOT),
+                    new BeaconConfig.Motd(entry.string("motd", ""), entry.string("sub-motd", "")));
+        }
+
         return new BeaconConfig(listener, root.bool("online-mode", true), root.bool("encryption", true),
                 compression, Collections.unmodifiableMap(servers), tryServers, fallback, Map.copyOf(forcedHosts), forwarding, transfer, network, security, healthCheck,
                 permissions, new BeaconConfig.Messages(Map.copyOf(messages)), Collections.unmodifiableMap(groups),
                 routing, firewall, maintenance, api, console, link, queue, accounts, shield, cluster, scaling,
-                netherNet, pairing);
+                netherNet, pairing, database, Map.copyOf(motds));
     }
 
     private List<String> knownServers(String path, List<String> names, Map<String, BeaconConfig.ServerEntry> servers,
@@ -566,6 +599,10 @@ public final class ConfigLoader {
                 return new Section(child(key), Map.of());
             }
             return new Section(child(key), asMap(value));
+        }
+
+        boolean isSection(String key) {
+            return values.get(key) instanceof Map;
         }
 
         String string(String key, String def) {

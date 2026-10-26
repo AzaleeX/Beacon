@@ -39,7 +39,9 @@ public record BeaconConfig(
         Cluster cluster,
         Scaling scaling,
         NetherNet netherNet,
-        Pairing pairing) {
+        Pairing pairing,
+        Database database,
+        Map<String, Motd> motds) {
 
     /**
      * The NetherNet (WebRTC) listener, alongside the RakNet one.
@@ -63,6 +65,19 @@ public record BeaconConfig(
 
     /** Automatic pairing of Beacon-PNX servers on the link. */
     public record Pairing(boolean autoAcceptLocal) {
+    }
+
+    /**
+     * Optional SQL storage for player accounts and bans, instead of the JSON files.
+     * Select with {@code type: none | sqlite | mysql}; {@code file} is the SQLite database file
+     * relative to the proxy folder, the other keys describe the MySQL connection.
+     */
+    public record Database(String type, String file, String host, int port, String name, String user,
+                           String password) {
+    }
+
+    /** A server-list entry used for one group (or forced host) instead of the default listener MOTD. */
+    public record Motd(String motd, String subMotd) {
     }
 
     public record Scaling(boolean enabled, int checkIntervalSeconds, Map<String, ScalingGroup> groups) {

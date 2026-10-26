@@ -34,6 +34,11 @@ dependencies {
     implementation(libs.snakeyaml)
     implementation(libs.gson)
 
+    // Optional storage: accounts and bans in SQLite or MySQL, chosen in config.yml. Drivers are only
+    // wanted at runtime, and never without the feature on.
+    runtimeOnly(libs.sqlite.jdbc)
+    runtimeOnly(libs.mysql.connector)
+
     implementation(libs.log4j.api)
     implementation(libs.log4j.core)
     implementation(libs.log4j.slf4j)

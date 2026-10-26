@@ -64,6 +64,7 @@ import org.pnx.beacon.proxy.server.ServerRegistry;
 import org.pnx.beacon.proxy.session.ClientLoginHandler;
 import org.pnx.beacon.proxy.session.ProxiedPlayer;
 import org.pnx.beacon.proxy.session.TransferTickets;
+import org.pnx.beacon.proxy.store.SqlDatabase;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -75,6 +76,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -140,6 +142,7 @@ public final class BeaconProxy implements ProxyServer {
     private final ClusterManager cluster;
     private ScalingManager scaling;
     private volatile ApiServer api;
+    private SqlDatabase database = SqlDatabase.disabled();
 
     public BeaconProxy(Path dataDirectory) {
         this.dataDirectory = dataDirectory.toAbsolutePath();
@@ -189,6 +192,9 @@ public final class BeaconProxy implements ProxyServer {
         }
         servers.apply(config);
         pairing.load();
+        this.database = SqlDatabase.open(config.database(), dataDirectory);
+        firewall.attachDatabase(database);
+        accounts.attachDatabase(database);
         firewall.load();
         maintenance.load();
         dataStore.load();
@@ -263,6 +269,44 @@ public final class BeaconProxy implements ProxyServer {
 
     private String motd() {
         return maintenance.isNetwork() ? config.maintenance().motd() : config.listener().motd();
+    }
+
+    /**
+     * The server-list entry announced to a NetherNet player whose join names {@code advertisedHost}:
+     * the per-group (or per-host) MOTD of the {@code motds} section when a matching host or forced
+     * host exists, or null when the default one applies. RakNet pings carry no host.
+     */
+    public String[] motdFor(String advertisedHost) {
+        BeaconConfig fresh = config;
+        if (fresh == null || advertisedHost == null || advertisedHost.isBlank()) {
+            return null;
+        }
+        String host = stripPort(advertisedHost.trim().toLowerCase(Locale.ROOT));
+        if (host.isEmpty()) {
+            return null;
+        }
+        String index = host;
+        if (!fresh.motds().containsKey(host)) {
+            String mapped = fresh.forcedHosts().entrySet().stream()
+                    .filter(entry -> stripPort(entry.getKey().toLowerCase(Locale.ROOT)).equals(host))
+                    .map(Map.Entry::getValue)
+                    .findFirst()
+                    .orElse(null);
+            if (mapped == null || !fresh.motds().containsKey(mapped.toLowerCase(Locale.ROOT))) {
+                return null;
+            }
+            index = mapped.toLowerCase(Locale.ROOT);
+        }
+        BeaconConfig.Motd entry = fresh.motds().get(index);
+        if (entry == null || (entry.motd().isEmpty() && entry.subMotd().isEmpty())) {
+            return null;
+        }
+        return new String[]{entry.motd(), entry.subMotd()};
+    }
+
+    private static String stripPort(String host) {
+        int colon = host.indexOf(':');
+        return colon >= 0 ? host.substring(0, colon) : host;
     }
 
     private String subMotd() {

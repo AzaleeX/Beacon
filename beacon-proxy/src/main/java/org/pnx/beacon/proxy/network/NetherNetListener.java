@@ -95,7 +95,7 @@ public final class NetherNetListener {
                 .setTokenTrust(TokenTrust.MINECRAFT_AUTH)
                 .setMaxConnectionsPerAddress(settings.maxConnectionsPerAddress())
                 .setMaxPendingJoins(settings.maxPendingJoins())
-                .setMotdProvider((host, remoteAddress, client) -> pong())
+                .setMotdProvider((host, remoteAddress, client) -> pong(host))
                 // Refused here rather than at login, so the client goes back to the server list at once.
                 .setPlayerFilter((host, player) -> proxy.isShuttingDown() ? JoinRefusal.ERROR : null);
         // STUN discovery and advertised addresses cannot both be set; a configured address makes
@@ -151,7 +151,7 @@ public final class NetherNetListener {
     }
 
     /** The server-list entry NetherNet clients read, with the same placeholders as the RakNet one. */
-    private PongData pong() {
+    private PongData pong(String advertisedHost) {
         BeaconConfig config = proxy.config();
         BeaconConfig.Listener listener = config.listener();
         BedrockCodec latest = proxy.codecs().latest();
@@ -159,6 +159,14 @@ public final class NetherNetListener {
         int max = Math.max(online, listener.maxPlayers());
         String motd = proxy.maintenance().isNetwork() ? config.maintenance().motd() : listener.motd();
         String subMotd = proxy.maintenance().isNetwork() ? config.maintenance().subMotd() : listener.subMotd();
+        // Per-entry MOTD: a group (or forced host) can have its own in the "motds" section.
+        if (!proxy.maintenance().isNetwork()) {
+            String[] themed = proxy.motdFor(advertisedHost);
+            if (themed != null) {
+                motd = themed[0];
+                subMotd = themed[1];
+            }
+        }
         motd = motd.replace("{online}", Integer.toString(online))
                 .replace("{max}", Integer.toString(max))
                 .replace("{version}", latest.getMinecraftVersion());

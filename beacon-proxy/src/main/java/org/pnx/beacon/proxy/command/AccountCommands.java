@@ -66,15 +66,15 @@ final class AccountCommands {
         String action = args.length == 0 ? "" : args[0].toLowerCase(Locale.ROOT);
         switch (action) {
             case "" -> player.sendMessage(accounts.hasTwoFactor(player)
-                    ? "§aTwo-factor authentication is on." + (player.isLocked() ? " §eType §f/2fa <code>§e." : "")
-                    : "§7Two-factor authentication is off. §f/2fa setup §7turns it on.");
+                    ? "§aTwo-factor authentication is on." + (player.isLocked() ? " Type §f/2fa <code>." : "")
+                    : "Two-factor authentication is off. §f/2fa setup §7turns it on.");
             case "setup" -> {
                 String[] setup = accounts.beginSetup(player);
                 player.sendMessage(String.join("\n",
                         "§b§lTwo-factor authentication",
-                        "§71. In an authenticator app (Google Authenticator, Authy...), add an account with this key:",
+                        "1. In an authenticator app (Google Authenticator, Authy...), add an account with this key:",
                         "§f" + setup[0].replaceAll("(.{4})", "$1 ").trim(),
-                        "§72. Then type §f/2fa confirm <code> §7with the 6-digit code it shows."));
+                        "2. Then type §f/2fa confirm <code> §7with the 6-digit code it shows."));
             }
             case "confirm" -> player.sendMessage(args.length > 1 && accounts.confirmSetup(player, args[1])
                     ? "§aTwo-factor authentication is on. You will be asked for a code on new connections."
@@ -105,14 +105,14 @@ final class AccountCommands {
         boolean online = proxy.getPlayer(account.name).isPresent();
         source.sendMessage(String.join("\n",
                 "§b§l" + account.name + (online ? " §r§aonline" : " §r§7offline"),
-                " §8» §7XUID §f" + (account.xuid == null ? "-" : account.xuid),
-                " §8» §7First seen §f" + DATE.format(Instant.ofEpochMilli(account.firstSeen))
-                        + "   §7Last seen §f" + DATE.format(Instant.ofEpochMilli(account.lastSeen)),
-                " §8» §7Play time §f" + Durations.format(Duration.ofSeconds(account.playtimeSeconds))
-                        + "   §7Last server §f" + (account.lastServer == null ? "-" : account.lastServer),
-                " §8» §7Last address §f" + (source.hasPermission("beacon.command.seen.address") ? account.lastAddress : "§8hidden"),
-                " §8» §7Previous names §f" + (account.previousNames.isEmpty() ? "-" : String.join(", ", account.previousNames)),
-                " §8» §7Two-factor §f" + (account.hasTwoFactor() ? "on" : "off")));
+                " §8» §bXUID §f" + (account.xuid == null ? "-" : account.xuid),
+                " §8» §bFirst seen §f" + DATE.format(Instant.ofEpochMilli(account.firstSeen))
+                        + "   §bLast seen §f" + DATE.format(Instant.ofEpochMilli(account.lastSeen)),
+                " §8» §bPlay time §f" + Durations.format(Duration.ofSeconds(account.playtimeSeconds))
+                        + "   §bLast server §f" + (account.lastServer == null ? "-" : account.lastServer),
+                " §8» §bLast address §f" + (source.hasPermission("beacon.command.seen.address") ? account.lastAddress : "§8hidden"),
+                " §8» §bPrevious names §f" + (account.previousNames.isEmpty() ? "-" : String.join(", ", account.previousNames)),
+                " §8» §bTwo-factor §f" + (account.hasTwoFactor() ? "on" : "off")));
     }
 
     private static void whitelist(BeaconProxy proxy, CommandSource source, String[] args) {

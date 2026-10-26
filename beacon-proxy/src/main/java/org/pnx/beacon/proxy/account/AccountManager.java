@@ -13,6 +13,7 @@ import org.pnx.beacon.api.player.Player;
 import org.pnx.beacon.api.server.BackendServer;
 import org.pnx.beacon.proxy.BeaconProxy;
 import org.pnx.beacon.proxy.session.ProxiedPlayer;
+import org.pnx.beacon.proxy.store.SqlDatabase;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -28,6 +29,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -76,7 +78,11 @@ public final class AccountManager {
     private final Path accountsFile;
     private final Path whitelistFile;
     private final Gson gson = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
+    /** Plain (non-pretty) JSON, for the compact rows of the database. */
+    private final Gson compact = new Gson();
     private final Map<String, Account> accounts = new ConcurrentHashMap<>();
+    private final Set<String> changed = ConcurrentHashMap.newKeySet();
+    private SqlDatabase database = SqlDatabase.disabled();
     private final List<String> whitelist = new CopyOnWriteArrayList<>();
     private final Map<UUID, Long> sessions = new ConcurrentHashMap<>();
     private final AtomicBoolean dirty = new AtomicBoolean();
@@ -109,26 +115,18 @@ public final class AccountManager {
 
     // ------------------------------------------------------------------ storage
 
+    /** Puts the accounts on SQL; called before {@link #load()}, with the database chosen in config. */
+    public void attachDatabase(SqlDatabase database) {
+        this.database = database;
+    }
+
     public void load() {
+        if (database.enabled()) {
+            loadAccountsFromDatabase();
+        } else {
+            loadAccountsFromFiles();
+        }
         try {
-            if (Files.exists(accountsFile)) {
-                Map<String, Account> loaded = gson.fromJson(Files.readString(accountsFile, StandardCharsets.UTF_8),
-                        new TypeToken<Map<String, Account>>() {
-                        }.getType());
-                if (loaded != null) {
-                    loaded.forEach((key, account) -> {
-                        if (account != null) {
-                            if (account.previousNames == null) {
-                                account.previousNames = new ArrayList<>();
-                            }
-                            if (account.trusted == null) {
-                                account.trusted = new HashMap<>();
-                            }
-                            accounts.put(key, account);
-                        }
-                    });
-                }
-            }
             if (Files.exists(whitelistFile)) {
                 Whitelist loaded = gson.fromJson(Files.readString(whitelistFile, StandardCharsets.UTF_8), Whitelist.class);
                 if (loaded != null) {
@@ -139,18 +137,95 @@ public final class AccountManager {
                 }
             }
         } catch (IOException | JsonParseException e) {
-            LOGGER.error("Cannot read the account files: {}", e.getMessage());
+            LOGGER.error("Cannot read the whitelist file: {}", e.getMessage());
         }
         if (whitelistEnabled) {
             LOGGER.warn("The network whitelist is on: {} player(s) may join", whitelist.size());
         }
     }
 
-    public void saveIfChanged() {
-        if (dirty.getAndSet(false)) {
-            synchronized (accounts) {
-                write(accountsFile, gson.toJson(new java.util.TreeMap<>(accounts)));
+    private void loadAccountsFromFiles() {
+        try {
+            if (Files.exists(accountsFile)) {
+                Map<String, Account> loaded = gson.fromJson(Files.readString(accountsFile, StandardCharsets.UTF_8),
+                        new TypeToken<Map<String, Account>>() {
+                        }.getType());
+                if (loaded != null) {
+                    loaded.forEach((key, account) -> {
+                        if (account != null) {
+                            repair(account);
+                            accounts.putIfAbsent(key, account);
+                        }
+                    });
+                }
             }
+        } catch (IOException | JsonParseException e) {
+            LOGGER.error("Cannot read {}: {}", accountsFile, e.getMessage());
+        }
+    }
+
+    /**
+     * Reads the accounts from the {@code beacon_accounts} table. When it is empty and the legacy
+     * {@code accounts.json} still has content, that file is imported into the database once.
+     */
+    private void loadAccountsFromDatabase() {
+        Map<String, String> rows = database.read("beacon_accounts");
+        if (rows.isEmpty() && Files.exists(accountsFile)) {
+            loadAccountsFromFiles();
+            if (!accounts.isEmpty()) {
+                accounts.forEach((key, account) -> database.upsert("beacon_accounts", key, compact.toJson(account)));
+                LOGGER.info("{} account(s) imported from accounts.json into the database", accounts.size());
+            }
+            return;
+        }
+        rows.forEach((key, json) -> {
+            try {
+                Account account = compact.fromJson(json, Account.class);
+                if (account != null) {
+                    repair(account);
+                    accounts.putIfAbsent(key, account);
+                }
+            } catch (RuntimeException e) {
+                LOGGER.warn("Ignoring a damaged database account row {}: {}", key, e.getMessage());
+            }
+        });
+    }
+
+    private long rowsIncludingEmptyCheck() {
+        return 0;
+    }
+
+    private void repair(Account account) {
+        if (account.previousNames == null) {
+            account.previousNames = new ArrayList<>();
+        }
+        if (account.trusted == null) {
+            account.trusted = new HashMap<>();
+        }
+    }
+
+    public void saveIfChanged() {
+        if (!dirty.getAndSet(false)) {
+            return;
+        }
+        if (database.enabled()) {
+            saveAccountsToDatabase();
+            return;
+        }
+        synchronized (accounts) {
+            write(accountsFile, gson.toJson(new java.util.TreeMap<>(accounts)));
+        }
+    }
+
+    /** Only the accounts touched since the last save are written back. */
+    private void saveAccountsToDatabase() {
+        for (java.util.Iterator<String> changed = this.changed.iterator(); changed.hasNext(); ) {
+            String key = changed.next();
+            Account account = accounts.get(key);
+            if (account != null) {
+                database.upsert("beacon_accounts", key, compact.toJson(account));
+            }
+            changed.remove();
         }
     }
 
@@ -175,20 +250,27 @@ public final class AccountManager {
     }
 
     private Account account(Player player) {
-        return accounts.computeIfAbsent(key(player), ignored -> {
+        return accountOf(player, key(player));
+    }
+
+    private void update(Player player, java.util.function.Consumer<Account> change) {
+        String key = key(player);
+        synchronized (accounts) {
+            change.accept(accountOf(player, key));
+        }
+        changed.add(key);
+        dirty.set(true);
+    }
+
+    /** The account of {@code key}, created for the player when it is their first join. */
+    private Account accountOf(Player player, String key) {
+        return accounts.computeIfAbsent(key, ignored -> {
             Account account = new Account();
             account.name = player.getName();
             account.xuid = player.isAuthenticated() ? player.getXuid() : null;
             account.firstSeen = System.currentTimeMillis();
             return account;
         });
-    }
-
-    private void update(Player player, java.util.function.Consumer<Account> change) {
-        synchronized (accounts) {
-            change.accept(account(player));
-        }
-        dirty.set(true);
     }
 
     /** The account of an online player, or the most recent one that used {@code name}. */
@@ -421,6 +503,11 @@ public final class AccountManager {
             account.get().pendingSecret = null;
             account.get().trusted.clear();
         }
+        accounts.forEach((key, stored) -> {
+            if (stored == account.get()) {
+                changed.add(key);
+            }
+        });
         dirty.set(true);
         return true;
     }

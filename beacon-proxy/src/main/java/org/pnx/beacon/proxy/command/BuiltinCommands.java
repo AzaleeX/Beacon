@@ -107,30 +107,33 @@ public final class BuiltinCommands {
     private static void pair(BeaconProxy proxy, CommandSource source, String[] args) {
         if (args.length == 2 && args[0].equalsIgnoreCase("accept")) {
             source.sendMessage(proxy.pairing().accept(args[1])
-                    ? "§aPairing request §f" + args[1] + "§a accepted: the server is linked as soon as it answers."
-                    : "§cNo pairing request " + args[1] + " (they expire after 30 seconds).");
+                    ? "§aPairing request §f" + args[1] + " §aaccepted. The server is linked as soon as it answers."
+                    : "§cNo pairing request §f" + args[1] + "§c. A request waits 30 seconds at most.");
             return;
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("deny")) {
             source.sendMessage(proxy.pairing().deny(args[1])
-                    ? "§ePairing request §f" + args[1] + "§e denied."
-                    : "§cNo pairing request " + args[1] + " (they expire after 30 seconds).");
+                    ? "§ePairing request §f" + args[1] + " §edenied."
+                    : "§cNo pairing request §f" + args[1] + "§c. A request waits 30 seconds at most.");
             return;
         }
         List<org.pnx.beacon.proxy.link.PairingManager.PendingRequest> requests =
                 List.copyOf(proxy.pairing().pendingRequests());
         if (requests.isEmpty()) {
-            source.sendMessage("§7No pairing request.");
+            source.sendMessage("§aNo pending pairing request.");
             return;
         }
-        source.sendMessage("§b" + requests.size() + " pairing request(s):");
+        StringBuilder out = new StringBuilder("§b§lPairing requests §r§f").append(requests.size());
         for (var request : requests) {
-            source.sendMessage("§7id §f" + request.id() + " §8· §7server §f" + request.address() + ":"
-                    + request.port() + " §8· §7" + request.ageSeconds() + "s old"
-                    + (request.software() == null || request.software().isBlank() ? ""
-                    : " §8· §7" + request.software()));
+            out.append("\n §8» §fid §b").append(request.id())
+                    .append(" §8· §f").append(request.address()).append(":").append(request.port())
+                    .append(" §8· §b").append(request.ageSeconds()).append("s old");
+            if (request.software() != null && !request.software().isBlank()) {
+                out.append(" §8· §7").append(request.software());
+            }
         }
-        source.sendMessage("§7Decide with §f/pair accept <id>§7 or §f/pair deny <id>§7.");
+        out.append("\n§8» Answer with §f/pair accept <id> §8or §f/pair deny <id>");
+        source.sendMessage(out.toString());
     }
 
     private static void info(BeaconProxy proxy, CommandSource source) {
@@ -510,8 +513,8 @@ public final class BuiltinCommands {
         StringBuilder out = new StringBuilder("§b§lProxy commands");
         proxy.getCommandManager().getCommands().forEach((name, command) -> {
             if (command.permission() == null || source.hasPermission(command.permission())) {
-                out.append("\n §8» §6").append(command.usage().isEmpty() ? "/" + name : command.usage())
-                        .append(" §8- §7").append(command.description());
+                out.append("\n §8» §b").append(command.usage().isEmpty() ? "/" + name : command.usage())
+                        .append(" §8- §r").append(command.description());
             }
         });
         source.sendMessage(out.toString());

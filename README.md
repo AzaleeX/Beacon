@@ -449,6 +449,8 @@ lists **every** error at startup and refuses to start — rather than running wi
 | `transfer.ticket-lifetime` | `30` | Seconds a pending server switch stays valid. |
 | `nethernet.*` | see section 7.6 | The NetherNet (WebRTC) transport. |
 | `pairing.auto-accept-local` | `true` | Automatic pairing of Beacon-PNX servers on this machine. |
+| `database.*` | `none` | Store accounts and bans in SQLite or MySQL instead of `accounts.json` and `firewall.json` (see 8.1). |
+| `motds.<group or host>.motd` / `.sub-motd` | | A server-list entry for one group or forced host, shown to NetherNet players that name it (see 8.2). |
 | `network.threads` | `0` | Network threads (0 = 2 × CPU cores). |
 | `network.native-transport` | `true` | epoll (Linux) / kqueue (macOS) when available. |
 | `network.connect-timeout` | `5000` | ms waiting for a PNX server to answer. |
@@ -725,6 +727,35 @@ console:
 
 `listener.motd` and `listener.sub-motd` accept `{online}`, `{max}` and `{version}`, e.g.
 `"§bMy network §7- §f{online}§7/§f{max} players"`.
+
+### Accounts and bans in SQLite or MySQL
+
+By default the proxy stays file-based (`accounts.json`, `firewall.json`). Set
+`database.type: sqlite` (a `beacon.db` file next to `config.yml`) or `database.type: mysql`
+(`host`, `port`, `name`, `user`, `password`) to move the **player accounts** (records, 2FA secrets,
+trusted addresses) and the **bans** into SQL:
+
+- On the first start with non-empty JSON files, their content is imported into the database once;
+  then the database is the source of truth.
+- The tables are `beacon_accounts` and `beacon_bans` (rows stored as JSON), so one MySQL schema can
+  be shared with other tooling.
+- The whitelist stays in `whitelist.json` (it is tiny).
+
+### Per-group MOTD
+
+Each group (or forced host) can have its own server-list entry in the `motds` section:
+
+```yaml
+motds:
+  pvp:
+    motd: "§6PvP realms §8- §fduel queues are open"
+    sub-motd: "§aSeason 4 is live"
+```
+
+When a **NetherNet** player connects, their client announces the host it used
+(`advertise-addresses` or the domain of a `forced-hosts` entry); if that host — or the group it maps
+to — has a `motds` entry, that entry is served instead of the default. RakNet pings cannot carry a
+host name, so they always show the default entry, as does maintenance.
 
 ### Beacon Link: PNX integration, server health, messages, shared data
 
@@ -1069,6 +1100,8 @@ Network features:
 - ✅ **PNX integration (Beacon Link)**: plugin messages, shared data, remote commands
 - ✅ **Advanced server health**: live TPS/memory, slow servers avoided, crash detected in 1–2 s
 - ✅ **Connection priorities**: per-server queues, VIP priorities, reserved slots
+- ✅ **Per-group MOTD**: one server-list entry per group or forced host (NetherNet clients)
+- ✅ **Optional SQL storage**: accounts and bans in SQLite or MySQL, with a one-time JSON import
 - ✅ **Centralized authentication**: network accounts, 2FA (TOTP) with player freeze, whitelist
 - ✅ **Advanced firewall**: countries and ASNs (GeoIP), reputation lists, anti-bot attack mode
 - ✅ **Multi-proxy cluster**: players, bans, maintenance, alerts, data and transfers shared

@@ -311,6 +311,30 @@ pairing:
   # this machine is accepted at once; anything else waits for "pair accept <id>" on the console.
   auto-accept-local: true
 
+database:
+  # Where player accounts (/seen, 2FA) and bans live: files (none), a local database (sqlite) or a
+  # MySQL server. With sqlite or mysql, there is an import one time from accounts.json and
+  # firewall.json when they are non-empty, then the database is the only source.
+  # Room to share one MySQL between several proxies; read and write to it on your side.
+  type: none
+  # SQLite only: the database file, relative to Beacon's folder.
+  file: "beacon.db"
+  # MySQL only: where to reach the server, and which user connects it. The `name` schema must exist.
+  host: "127.0.0.1"
+  port: 3306
+  name: "beacon"
+  user: "beacon"
+  password: ""
+
+motds:
+  # A specific server-list entry (MOTD) for one group or forced host, instead of listener.motd.
+  # NetherNet players announce their host when they connect, so a domain in forced-hosts
+  # ("pvpe.example.com": pvp) or a group name ("pvp") gets its own MOTD. RakNet pings cannot carry
+  # a host, so they keep the default one. Placeholders ({online}, {max}, {version}) work here too.
+  #  pvp:
+  #    motd: "§6PvP server §8- §fjoin the arenas"
+  #    sub-motd: "§are you not in queue? You should be"
+
 permissions:
   # Player names or XUIDs that have every permission.
   operators: []  # Permissions every player has.

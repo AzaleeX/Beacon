@@ -100,9 +100,9 @@ final class MaintenanceCommand {
         MaintenanceManager maintenance = proxy.maintenance();
         source.sendMessage(String.join("\n",
                 "§b§lMaintenance",
-                " §8» §7Network " + (maintenance.isNetwork() ? "§cin maintenance" : "§aopen"),
-                " §8» §7Servers " + (maintenance.servers().isEmpty() ? "§aall open" : "§e" + String.join("§8, §e", maintenance.servers())),
-                " §8» §7Countdowns " + (maintenance.pending().isEmpty() ? "§8none" : "§f" + String.join(", ", maintenance.pending())),
-                " §8» §7Players with §f" + MaintenanceManager.BYPASS + " §7are never affected."));
+                " §8» §bNetwork " + (maintenance.isNetwork() ? "§cin maintenance" : "§aopen"),
+                " §8» §bServers " + (maintenance.servers().isEmpty() ? "§aall open" : "§e" + String.join("§8, §e", maintenance.servers())),
+                " §8» §bCountdowns " + (maintenance.pending().isEmpty() ? "§8none" : "§f" + String.join(", ", maintenance.pending())),
+                " §8» §bPlayers with §f" + MaintenanceManager.BYPASS + " §7are never affected."));
     }
 }
