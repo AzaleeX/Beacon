@@ -135,5 +135,6 @@ class FirewallTest {
         assertTrue(firewall.unban("198.51.100.0/24"));
         assertTrue(firewall.bans().isEmpty());
         assertFalse(Files.readString(file).contains("198.51.100.0/24"));
+        database.close();
     }
 }

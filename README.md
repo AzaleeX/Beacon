@@ -736,10 +736,12 @@ By default the proxy stays file-based (`accounts.json`, `firewall.json`). Set
 trusted addresses) and the **bans** into SQL:
 
 - On the first start with non-empty JSON files, their content is imported into the database once;
-  then the database is the source of truth.
+  then the database is the source of truth (whatever stale bans the JSON file still holds is ignored).
 - The tables are `beacon_accounts` and `beacon_bans` (rows stored as JSON), so one MySQL schema can
   be shared with other tooling.
 - The whitelist stays in `whitelist.json` (it is tiny).
+- One shared connection is reused for every statement, reopened when it breaks and closed at
+  shutdown — a MySQL restart does not lose the writes that follow.
 
 ### Per-group MOTD
 

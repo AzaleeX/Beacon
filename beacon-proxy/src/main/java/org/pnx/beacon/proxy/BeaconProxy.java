@@ -278,7 +278,7 @@ public final class BeaconProxy implements ProxyServer {
      */
     public String[] motdFor(String advertisedHost) {
         BeaconConfig fresh = config;
-        if (fresh == null || advertisedHost == null || advertisedHost.isBlank()) {
+        if (fresh == null || advertisedHost == null || advertisedHost.isBlank() || fresh.motds().isEmpty()) {
             return null;
         }
         String host = stripPort(advertisedHost.trim().toLowerCase(Locale.ROOT));
@@ -532,6 +532,7 @@ public final class BeaconProxy implements ProxyServer {
         link.stop();
         dataStore.saveIfChanged();
         accounts.saveIfChanged();
+        database.close();
         ApiServer server = api;
         if (server != null) {
             server.stop();

@@ -17,6 +17,7 @@ import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -132,7 +133,9 @@ public final class Firewall {
         Map<String, String> rows = database.read("beacon_bans");
         if (rows.isEmpty()) {
             if (!bans.isEmpty()) {
-                bans.forEach(this::store);
+                Map<String, String> imported = new HashMap<>();
+                bans.forEach(ban -> imported.put(rowId(ban), compact.toJson(ban)));
+                database.upsertAll("beacon_bans", imported);
                 LOGGER.info("{} ban(s) imported from firewall.json into the database", bans.size());
             }
             return;
@@ -156,9 +159,13 @@ public final class Firewall {
         });
     }
 
-    /** Writes one ban row: one row per type and target, so replacing a ban is a plain upsert. */
+    /** The id of a ban's row: one row per type and target, so replacing a ban is a plain upsert. */
+    private static String rowId(Ban ban) {
+        return ban.type().name() + ":" + ban.target();
+    }
+
     private void store(Ban ban) {
-        database.upsert("beacon_bans", ban.type().name() + ":" + ban.target(), compact.toJson(ban));
+        database.upsert("beacon_bans", rowId(ban), compact.toJson(ban));
     }
 
     /**
@@ -253,7 +260,7 @@ public final class Firewall {
         bans.removeAll(removed);
         save();
         if (database.enabled()) {
-            removed.forEach(ban -> database.delete("beacon_bans", ban.type().name() + ":" + ban.target()));
+            database.deleteAll("beacon_bans", removed.stream().map(Firewall::rowId).toList());
         }
         return true;
     }
@@ -320,7 +327,7 @@ public final class Firewall {
             bans.removeAll(expired);
             save();
             if (database.enabled()) {
-                expired.forEach(ban -> database.delete("beacon_bans", ban.type().name() + ":" + ban.target()));
+                database.deleteAll("beacon_bans", expired.stream().map(Firewall::rowId).toList());
             }
         }
         long windowStart = now - settings.windowSeconds() * 1000L;

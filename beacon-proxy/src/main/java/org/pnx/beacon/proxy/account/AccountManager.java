@@ -173,7 +173,9 @@ public final class AccountManager {
         if (rows.isEmpty() && Files.exists(accountsFile)) {
             loadAccountsFromFiles();
             if (!accounts.isEmpty()) {
-                accounts.forEach((key, account) -> database.upsert("beacon_accounts", key, compact.toJson(account)));
+                Map<String, String> imported = new HashMap<>();
+                accounts.forEach((key, account) -> imported.put(key, compact.toJson(account)));
+                database.upsertAll("beacon_accounts", imported);
                 LOGGER.info("{} account(s) imported from accounts.json into the database", accounts.size());
             }
             return;
@@ -213,21 +215,20 @@ public final class AccountManager {
         }
     }
 
-    /** Only the accounts touched since the last save are written back. */
+    /** Only the accounts touched since the last save are written back, on a single connection. */
     private void saveAccountsToDatabase() {
-        for (java.util.Iterator<String> changed = this.changed.iterator(); changed.hasNext(); ) {
-            String key = changed.next();
+        Map<String, String> rows = new HashMap<>();
+        for (String key : Set.copyOf(changed)) {
             Account account = accounts.get(key);
             if (account != null) {
                 // Serialized under the guard that also guards the mutations, never on a half-changed one
-                String json;
                 synchronized (accounts) {
-                    json = compact.toJson(account);
+                    rows.put(key, compact.toJson(account));
                 }
-                database.upsert("beacon_accounts", key, json);
             }
-            changed.remove();
+            changed.remove(key);
         }
+        database.upsertAll("beacon_accounts", rows);
     }
 
     private void saveWhitelist() {
