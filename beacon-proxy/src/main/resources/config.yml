@@ -299,12 +299,12 @@ nethernet:
   # TLS key and certificate (PEM) served on the signaling port, relative to Beacon's folder.
   # Without TLS signaling is plaintext, which retail clients only accept after the player confirms a
   # one-time trust prompt; with TLS, plaintext requests are refused where TLS is served.
-  # Example:
-  #   certificate: "certs/fullchain.pem"
-  #   key: "certs/privkey.pem"
-  certificate: ""
-  key: ""
-  password: ""
+  # tls.key is required whenever tls.certificate is set. Example:
+  #   tls.certificate: "certs/fullchain.pem"
+  #   tls.key: "certs/privkey.pem"
+  tls.certificate: ""
+  tls.key: ""
+  tls.password: ""
 
 pairing:
   # With no secret set, Beacon-PNX asks this proxy for one ("pairing"). A request from a server on

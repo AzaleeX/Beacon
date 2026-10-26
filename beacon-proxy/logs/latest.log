@@ -1,0 +1,571 @@
+[16:03:31] [Test worker/INFO] [Beacon]: Added new sections to config.yml: groups, routing, scaling, cluster, accounts, firewall, maintenance, api, console, nethernet, pairing (previous file saved as config.yml.bak)
+[16:03:31] [Test worker/INFO] [Output]: 
+[16:03:31] [Test worker/INFO] [Output]:   ____                                
+[16:03:31] [Test worker/INFO] [Output]:  | __ )  ___  __ _  ___ ___  _ __     
+[16:03:31] [Test worker/INFO] [Output]:  |  _ \ / _ \/ _` |/ __/ _ \| '_ \    
+[16:03:31] [Test worker/INFO] [Output]:  | |_) |  __/ (_| | (_| (_) | | | |   
+[16:03:31] [Test worker/INFO] [Output]:  |____/ \___|\__,_|\___\___/|_| |_|   
+[16:03:31] [Test worker/INFO] [Output]:    Bedrock proxy for PowerNukkitX · vdev
+[16:03:31] [Test worker/INFO] [Output]:    Bedrock 1.26.60 (protocol 2225) · Java 25 · nio transport
+[16:03:31] [Test worker/INFO] [Output]: 
+[16:03:31] [Test worker/INFO] [Beacon]: Starting Beacon dev on Java 25.0.4.1+1-LTS
+[16:03:31] [Test worker/WARN] [Beacon]: online-mode is off: anyone can join with any name. Only use this behind another authenticating layer or for testing.
+[16:03:31] [Test worker/INFO] [ServerRegistry]: Added server lobby (/127.0.0.1:63038)
+[16:03:31] [Test worker/INFO] [ServerRegistry]: Added server games (/127.0.0.1:63039)
+[16:03:31] [Test worker/INFO] [Beacon]: NetherNet identifies this network to players as 'beacon', with its identity key in C:\Users\alxpr\AppData\Local\Temp\junit-10961276240276316446\nethernet-identity.pem
+[16:03:31] [Test worker/INFO] [Beacon]: NetherNet signaling listening on tcp/19132 over http, with WebRTC media on udp/19136
+[16:03:31] [Test worker/INFO] [Beacon]: Beacon is listening on 127.0.0.1:63040 (Bedrock 1.26.60 / protocol 2225, nio transport, 2 threads) in 401 ms
+[16:03:31] [beacon-network-3-1/INFO] [ClientLoginHandler]: Alpha [offline] logged in from 127.0.0.1
+[16:03:31] [beacon-network-3-1/INFO] [ProxiedPlayer]: Alpha connected to lobby
+[16:03:31] [beacon-network-3-1/INFO] [ProxiedPlayer]: Alpha is switching to games
+[16:03:31] [beacon-network-3-2/INFO] [ClientLoginHandler]: Alpha [offline] logged in from 127.0.0.1 (switching to games)
+[16:03:31] [beacon-network-3-2/INFO] [ProxiedPlayer]: Alpha connected to games
+[16:03:31] [beacon-network-3-1/INFO] [ClientLoginHandler]: Beta [offline] logged in from 127.0.0.1
+[16:03:31] [beacon-network-3-1/INFO] [ProxiedPlayer]: Beta connected to lobby
+[16:03:31] [beacon-network-3-2/INFO] [ClientLoginHandler]: Vip [offline] logged in from 127.0.0.1
+[16:03:32] [beacon-network-3-2/INFO] [ProxiedPlayer]: Vip connected to lobby
+[16:03:32] [beacon-network-3-2/INFO] [ProxiedPlayer]: Vip is switching to games
+[16:03:33] [Test worker/INFO] [Beacon]: Shutting down: test finished
+[16:03:33] [beacon-network-3-2/INFO] [ProxiedPlayer]: Alpha disconnected: bye
+[16:03:35] [beacon-network-3-1/INFO] [ProxiedPlayer]: Beta disconnected: The proxy has stopped.
+[16:03:35] [Test worker/INFO] [Beacon]: Beacon stopped
+[16:03:35] [Test worker/INFO] [Beacon]: Added new sections to config.yml: groups, routing, scaling, cluster, accounts, queue, firewall, maintenance, api, console, nethernet, pairing (previous file saved as config.yml.bak)
+[16:03:35] [Test worker/INFO] [Output]: 
+[16:03:35] [Test worker/INFO] [Output]:   ____                                
+[16:03:35] [Test worker/INFO] [Output]:  | __ )  ___  __ _  ___ ___  _ __     
+[16:03:35] [Test worker/INFO] [Output]:  |  _ \ / _ \/ _` |/ __/ _ \| '_ \    
+[16:03:35] [Test worker/INFO] [Output]:  | |_) |  __/ (_| | (_| (_) | | | |   
+[16:03:35] [Test worker/INFO] [Output]:  |____/ \___|\__,_|\___\___/|_| |_|   
+[16:03:35] [Test worker/INFO] [Output]:    Bedrock proxy for PowerNukkitX · vdev
+[16:03:35] [Test worker/INFO] [Output]:    Bedrock 1.26.60 (protocol 2225) · Java 25 · nio transport
+[16:03:35] [Test worker/INFO] [Output]: 
+[16:03:35] [Test worker/INFO] [Beacon]: Starting Beacon dev on Java 25.0.4.1+1-LTS
+[16:03:35] [Test worker/WARN] [Beacon]: online-mode is off: anyone can join with any name. Only use this behind another authenticating layer or for testing.
+[16:03:35] [Test worker/INFO] [ServerRegistry]: Added server lobby (/127.0.0.1:57093)
+[16:03:35] [Test worker/INFO] [ServerRegistry]: Added server games (/127.0.0.1:57094)
+[16:03:35] [Test worker/INFO] [Beacon]: NetherNet identifies this network to players as 'beacon', with its identity key in C:\Users\alxpr\AppData\Local\Temp\junit-2676255002295018663\nethernet-identity.pem
+[16:03:35] [Test worker/INFO] [Beacon]: NetherNet signaling listening on tcp/19132 over http, with WebRTC media on udp/19136
+[16:03:35] [Test worker/INFO] [Beacon]: Beacon is listening on 127.0.0.1:57095 (Bedrock 1.26.60 / protocol 2225, nio transport, 2 threads) in 52 ms
+[16:03:35] [beacon-network-5-1/INFO] [ClientLoginHandler]: Tester [offline] logged in from 127.0.0.1
+[16:03:35] [beacon-network-5-1/INFO] [ProxiedPlayer]: Tester connected to lobby
+[16:03:35] [beacon-network-5-1/INFO] [ProxiedPlayer]: Tester is switching to games
+[16:03:35] [beacon-network-5-2/INFO] [ClientLoginHandler]: Tester [offline] logged in from 127.0.0.1 (switching to games)
+[16:03:35] [beacon-network-5-2/INFO] [ProxiedPlayer]: Tester connected to games
+[16:03:35] [beacon-network-5-2/INFO] [ProxiedPlayer]: Tester was kicked from games: Server closed
+[16:03:35] [beacon-network-5-2/INFO] [ProxiedPlayer]: Tester is switching to lobby
+[16:03:35] [beacon-network-5-1/INFO] [ClientLoginHandler]: Tester [offline] logged in from 127.0.0.1 (switching to lobby)
+[16:03:35] [beacon-network-5-1/INFO] [ProxiedPlayer]: Tester connected to lobby
+[16:03:35] [Test worker/INFO] [RejoinManager]: Tester goes back to games, which is up again
+[16:03:35] [beacon-network-5-1/INFO] [ProxiedPlayer]: Tester is switching to games
+[16:03:35] [beacon-network-5-2/INFO] [ClientLoginHandler]: Tester [offline] logged in from 127.0.0.1 (switching to games)
+[16:03:35] [beacon-network-5-2/INFO] [ProxiedPlayer]: Tester connected to games
+[16:03:35] [Test worker/INFO] [Beacon]: Shutting down: test finished
+[16:03:37] [beacon-network-5-2/INFO] [ProxiedPlayer]: Tester disconnected: The proxy has stopped.
+[16:03:37] [Test worker/INFO] [Beacon]: Beacon stopped
+[16:03:37] [Test worker/INFO] [Beacon]: Added new sections to config.yml: groups, routing, scaling, cluster, accounts, queue, firewall, maintenance, api, console, nethernet, pairing (previous file saved as config.yml.bak)
+[16:03:37] [Test worker/INFO] [Output]: 
+[16:03:37] [Test worker/INFO] [Output]:   ____                                
+[16:03:37] [Test worker/INFO] [Output]:  | __ )  ___  __ _  ___ ___  _ __     
+[16:03:37] [Test worker/INFO] [Output]:  |  _ \ / _ \/ _` |/ __/ _ \| '_ \    
+[16:03:37] [Test worker/INFO] [Output]:  | |_) |  __/ (_| | (_| (_) | | | |   
+[16:03:37] [Test worker/INFO] [Output]:  |____/ \___|\__,_|\___\___/|_| |_|   
+[16:03:37] [Test worker/INFO] [Output]:    Bedrock proxy for PowerNukkitX · vdev
+[16:03:37] [Test worker/INFO] [Output]:    Bedrock 1.26.60 (protocol 2225) · Java 25 · nio transport
+[16:03:37] [Test worker/INFO] [Output]: 
+[16:03:37] [Test worker/INFO] [Beacon]: Starting Beacon dev on Java 25.0.4.1+1-LTS
+[16:03:37] [Test worker/WARN] [Beacon]: online-mode is off: anyone can join with any name. Only use this behind another authenticating layer or for testing.
+[16:03:37] [Test worker/INFO] [ServerRegistry]: Added server lobby (/127.0.0.1:51892)
+[16:03:37] [Test worker/INFO] [ServerRegistry]: Added server games (/127.0.0.1:51893)
+[16:03:37] [Test worker/INFO] [Beacon]: NetherNet identifies this network to players as 'beacon', with its identity key in C:\Users\alxpr\AppData\Local\Temp\junit-16702889806539214798\nethernet-identity.pem
+[16:03:37] [Test worker/INFO] [Beacon]: NetherNet signaling listening on tcp/19132 over http, with WebRTC media on udp/19136
+[16:03:37] [Test worker/INFO] [Beacon]: Beacon is listening on 127.0.0.1:51894 (Bedrock 1.26.60 / protocol 2225, nio transport, 2 threads) in 37 ms
+[16:03:37] [beacon-network-7-1/INFO] [ClientLoginHandler]: Tester [offline] logged in from 127.0.0.1
+[16:03:37] [beacon-network-7-1/INFO] [ProxiedPlayer]: Tester connected to lobby
+[16:03:37] [beacon-network-7-2/INFO] [ClientLoginHandler]: Alex [offline] logged in from 127.0.0.1
+[16:03:37] [beacon-network-7-2/INFO] [ProxiedPlayer]: Alex connected to lobby
+[16:03:37] [/INFO] [Output]: [Staff] Tester@lobby: reunion
+[16:03:37] [Test worker/INFO] [Beacon]: Shutting down: test finished
+[16:03:39] [beacon-network-7-2/INFO] [ProxiedPlayer]: Alex disconnected: The proxy has stopped.
+[16:03:39] [beacon-network-7-1/INFO] [ProxiedPlayer]: Tester disconnected: The proxy has stopped.
+[16:03:39] [Test worker/INFO] [Beacon]: Beacon stopped
+[16:03:39] [Test worker/INFO] [Beacon]: Added new sections to config.yml: groups, routing, scaling, accounts, queue, firewall, maintenance, api, console, pairing (previous file saved as config.yml.bak)
+[16:03:39] [Test worker/INFO] [Output]: 
+[16:03:39] [Test worker/INFO] [Output]:   ____                                
+[16:03:39] [Test worker/INFO] [Output]:  | __ )  ___  __ _  ___ ___  _ __     
+[16:03:39] [Test worker/INFO] [Output]:  |  _ \ / _ \/ _` |/ __/ _ \| '_ \    
+[16:03:39] [Test worker/INFO] [Output]:  | |_) |  __/ (_| | (_| (_) | | | |   
+[16:03:39] [Test worker/INFO] [Output]:  |____/ \___|\__,_|\___\___/|_| |_|   
+[16:03:39] [Test worker/INFO] [Output]:    Bedrock proxy for PowerNukkitX · vdev
+[16:03:39] [Test worker/INFO] [Output]:    Bedrock 1.26.60 (protocol 2225) · Java 25 · nio transport
+[16:03:39] [Test worker/INFO] [Output]: 
+[16:03:39] [Test worker/INFO] [Beacon]: Starting Beacon dev on Java 25.0.4.1+1-LTS
+[16:03:39] [Test worker/WARN] [Beacon]: online-mode is off: anyone can join with any name. Only use this behind another authenticating layer or for testing.
+[16:03:39] [Test worker/INFO] [ServerRegistry]: Added server lobby (/127.0.0.1:63330)
+[16:03:39] [Test worker/INFO] [ServerRegistry]: Added server games (/127.0.0.1:63331)
+[16:03:39] [beacon-cluster-127.0.0.1:53853/WARN] [Beacon]: Cannot reach proxy at 127.0.0.1:53853 (Connection refused: getsockopt); retrying in the background
+[16:03:39] [Test worker/INFO] [Beacon]: Cluster node alpha listening on 127.0.0.1:53852 (1 peer(s))
+[16:03:39] [Test worker/INFO] [Beacon]: Beacon is listening on 127.0.0.1:63332 (Bedrock 1.26.60 / protocol 2225, nio transport, 2 threads) in 32 ms
+[16:03:39] [Test worker/INFO] [Beacon]: Added new sections to config.yml: groups, routing, scaling, accounts, queue, firewall, maintenance, api, console, pairing (previous file saved as config.yml.bak)
+[16:03:39] [Test worker/INFO] [Output]: 
+[16:03:39] [Test worker/INFO] [Output]:   ____                                
+[16:03:39] [Test worker/INFO] [Output]:  | __ )  ___  __ _  ___ ___  _ __     
+[16:03:39] [Test worker/INFO] [Output]:  |  _ \ / _ \/ _` |/ __/ _ \| '_ \    
+[16:03:39] [Test worker/INFO] [Output]:  | |_) |  __/ (_| | (_| (_) | | | |   
+[16:03:39] [Test worker/INFO] [Output]:  |____/ \___|\__,_|\___\___/|_| |_|   
+[16:03:39] [Test worker/INFO] [Output]:    Bedrock proxy for PowerNukkitX · vdev
+[16:03:39] [Test worker/INFO] [Output]:    Bedrock 1.26.60 (protocol 2225) · Java 25 · nio transport
+[16:03:39] [Test worker/INFO] [Output]: 
+[16:03:39] [Test worker/INFO] [Beacon]: Starting Beacon dev on Java 25.0.4.1+1-LTS
+[16:03:39] [Test worker/WARN] [Beacon]: online-mode is off: anyone can join with any name. Only use this behind another authenticating layer or for testing.
+[16:03:39] [Test worker/INFO] [ServerRegistry]: Added server lobby (/127.0.0.1:63330)
+[16:03:39] [Test worker/INFO] [ServerRegistry]: Added server games (/127.0.0.1:63331)
+[16:03:39] [Test worker/INFO] [Beacon]: Cluster node beta listening on 127.0.0.1:53853 (1 peer(s))
+[16:03:39] [Test worker/INFO] [Beacon]: Beacon is listening on 127.0.0.1:63333 (Bedrock 1.26.60 / protocol 2225, nio transport, 2 threads) in 30 ms
+[16:03:39] [beacon-cluster-in/INFO] [Beacon]: Proxy beta joined the cluster (/127.0.0.1:53855)
+[16:03:39] [beacon-cluster-127.0.0.1:53852/INFO] [Beacon]: Connected to proxy alpha at 127.0.0.1:53852
+[16:03:40] [beacon-cluster-in/INFO] [Beacon]: Proxy alpha joined the cluster (/127.0.0.1:53856)
+[16:03:40] [beacon-cluster-127.0.0.1:53853/INFO] [Beacon]: Connected to proxy beta at 127.0.0.1:53853
+[16:03:40] [beacon-network-9-2/INFO] [ClientLoginHandler]: Steve [offline] logged in from 127.0.0.1
+[16:03:40] [beacon-network-9-2/INFO] [ProxiedPlayer]: Steve connected to lobby
+[16:03:41] [Test worker/WARN] [Beacon]: games is now in maintenance (0 player(s) moved)
+[16:03:41] [beacon-cluster-in/WARN] [Beacon]: games is now in maintenance (0 player(s) moved)
+[16:03:41] [beacon-network-10-2/INFO] [ClientLoginHandler]: Steve [offline] logged in from 127.0.0.1
+[16:03:41] [beacon-cluster-in/INFO] [Beacon]: Steve logged in on proxy beta; closing the session here
+[16:03:41] [beacon-network-10-2/INFO] [ProxiedPlayer]: Steve connected to lobby
+[16:03:41] [beacon-cluster-in/WARN] [Beacon]: Refused a cluster connection from /127.0.0.1:53857: wrong secret
+[16:03:41] [/INFO] [Beacon]: Shutting down: test
+[16:03:43] [beacon-network-9-2/INFO] [ProxiedPlayer]: Steve disconnected: You logged in from another location.
+[16:03:43] [beacon-network-10-2/INFO] [ProxiedPlayer]: Steve disconnected: The proxy has stopped.
+[16:03:43] [beacon-cluster-in/WARN] [Beacon]: Proxy beta left the cluster
+[16:03:43] [/INFO] [Beacon]: Beacon stopped
+[16:03:43] [Test worker/INFO] [Beacon]: Shutting down: test finished
+[16:03:43] [Test worker/INFO] [Beacon]: Beacon stopped
+[16:03:43] [Test worker/INFO] [Beacon]: Added new sections to config.yml: groups, routing, scaling, cluster, accounts, queue, firewall, maintenance, api, console, nethernet, pairing (previous file saved as config.yml.bak)
+[16:03:43] [Test worker/INFO] [Output]: 
+[16:03:43] [Test worker/INFO] [Output]:   ____                                
+[16:03:43] [Test worker/INFO] [Output]:  | __ )  ___  __ _  ___ ___  _ __     
+[16:03:43] [Test worker/INFO] [Output]:  |  _ \ / _ \/ _` |/ __/ _ \| '_ \    
+[16:03:43] [Test worker/INFO] [Output]:  | |_) |  __/ (_| | (_| (_) | | | |   
+[16:03:43] [Test worker/INFO] [Output]:  |____/ \___|\__,_|\___\___/|_| |_|   
+[16:03:43] [Test worker/INFO] [Output]:    Bedrock proxy for PowerNukkitX · vdev
+[16:03:43] [Test worker/INFO] [Output]:    Bedrock 1.26.60 (protocol 2225) · Java 25 · nio transport
+[16:03:43] [Test worker/INFO] [Output]: 
+[16:03:43] [Test worker/INFO] [Beacon]: Starting Beacon dev on Java 25.0.4.1+1-LTS
+[16:03:43] [Test worker/WARN] [Beacon]: online-mode is off: anyone can join with any name. Only use this behind another authenticating layer or for testing.
+[16:03:43] [Test worker/INFO] [ServerRegistry]: Added server lobby (/127.0.0.1:51248)
+[16:03:43] [Test worker/INFO] [ServerRegistry]: Added server games (/127.0.0.1:51250)
+[16:03:43] [Test worker/INFO] [Beacon]: NetherNet identifies this network to players as 'beacon', with its identity key in C:\Users\alxpr\AppData\Local\Temp\junit-9583425145586770209\nethernet-identity.pem
+[16:03:43] [Test worker/INFO] [Beacon]: NetherNet signaling listening on tcp/19132 over http, with WebRTC media on udp/19136
+[16:03:43] [Test worker/INFO] [Beacon]: Beacon is listening on 127.0.0.1:51249 (Bedrock 1.26.60 / protocol 2225, nio transport, 2 threads) in 38 ms
+[16:03:43] [beacon-network-12-1/INFO] [ClientLoginHandler]: Tester [offline] logged in from 127.0.0.1
+[16:03:43] [beacon-network-12-1/INFO] [ProxiedPlayer]: Tester connected to lobby
+[16:03:43] [Test worker/INFO] [Beacon]: Shutting down: test finished
+[16:03:45] [beacon-network-12-1/INFO] [ProxiedPlayer]: Tester disconnected: The proxy has stopped.
+[16:03:45] [Test worker/INFO] [Beacon]: Beacon stopped
+[16:03:45] [Test worker/INFO] [Beacon]: Added new sections to config.yml: groups, routing, scaling, cluster, accounts, queue, firewall, maintenance, api, console, nethernet, pairing (previous file saved as config.yml.bak)
+[16:03:45] [Test worker/INFO] [Output]: 
+[16:03:45] [Test worker/INFO] [Output]:   ____                                
+[16:03:45] [Test worker/INFO] [Output]:  | __ )  ___  __ _  ___ ___  _ __     
+[16:03:45] [Test worker/INFO] [Output]:  |  _ \ / _ \/ _` |/ __/ _ \| '_ \    
+[16:03:45] [Test worker/INFO] [Output]:  | |_) |  __/ (_| | (_| (_) | | | |   
+[16:03:45] [Test worker/INFO] [Output]:  |____/ \___|\__,_|\___\___/|_| |_|   
+[16:03:45] [Test worker/INFO] [Output]:    Bedrock proxy for PowerNukkitX · vdev
+[16:03:45] [Test worker/INFO] [Output]:    Bedrock 1.26.60 (protocol 2225) · Java 25 · nio transport
+[16:03:45] [Test worker/INFO] [Output]: 
+[16:03:45] [Test worker/INFO] [Beacon]: Starting Beacon dev on Java 25.0.4.1+1-LTS
+[16:03:45] [Test worker/WARN] [Beacon]: online-mode is off: anyone can join with any name. Only use this behind another authenticating layer or for testing.
+[16:03:45] [Test worker/INFO] [ServerRegistry]: Added server lobby (/127.0.0.1:58706)
+[16:03:45] [Test worker/INFO] [ServerRegistry]: Added server games (/127.0.0.1:58708)
+[16:03:45] [Test worker/INFO] [Beacon]: NetherNet identifies this network to players as 'beacon', with its identity key in C:\Users\alxpr\AppData\Local\Temp\junit-8287119634392647171\nethernet-identity.pem
+[16:03:45] [Test worker/INFO] [Beacon]: NetherNet signaling listening on tcp/19132 over http, with WebRTC media on udp/19136
+[16:03:45] [Test worker/INFO] [Beacon]: Beacon is listening on 127.0.0.1:58707 (Bedrock 1.26.60 / protocol 2225, nio transport, 2 threads) in 40 ms
+[16:03:45] [beacon-network-14-1/INFO] [ClientLoginHandler]: Tester [offline] logged in from 127.0.0.1
+[16:03:45] [beacon-network-14-1/INFO] [ProxiedPlayer]: Tester connected to lobby
+[16:03:45] [/INFO] [Beacon]: Restarting: test
+[16:03:46] [beacon-network-14-1/INFO] [ProxiedPlayer]: Tester disconnected: The proxy is restarting. Join again in a few seconds.
+[16:03:47] [/INFO] [Beacon]: Beacon stopped
+[16:03:47] [Test worker/INFO] [Output]: 
+[16:03:47] [Test worker/INFO] [Output]:   ____                                
+[16:03:47] [Test worker/INFO] [Output]:  | __ )  ___  __ _  ___ ___  _ __     
+[16:03:47] [Test worker/INFO] [Output]:  |  _ \ / _ \/ _` |/ __/ _ \| '_ \    
+[16:03:47] [Test worker/INFO] [Output]:  | |_) |  __/ (_| | (_| (_) | | | |   
+[16:03:47] [Test worker/INFO] [Output]:  |____/ \___|\__,_|\___\___/|_| |_|   
+[16:03:47] [Test worker/INFO] [Output]:    Bedrock proxy for PowerNukkitX · vdev
+[16:03:47] [Test worker/INFO] [Output]:    Bedrock 1.26.60 (protocol 2225) · Java 25 · nio transport
+[16:03:47] [Test worker/INFO] [Output]: 
+[16:03:47] [Test worker/INFO] [Beacon]: Starting Beacon dev on Java 25.0.4.1+1-LTS
+[16:03:47] [Test worker/WARN] [Beacon]: online-mode is off: anyone can join with any name. Only use this behind another authenticating layer or for testing.
+[16:03:47] [Test worker/INFO] [ServerRegistry]: Added server lobby (/127.0.0.1:58706)
+[16:03:47] [Test worker/INFO] [ServerRegistry]: Added server games (/127.0.0.1:58708)
+[16:03:47] [Test worker/INFO] [Beacon]: NetherNet identifies this network to players as 'beacon', with its identity key in C:\Users\alxpr\AppData\Local\Temp\junit-8287119634392647171\nethernet-identity.pem
+[16:03:47] [Test worker/INFO] [Beacon]: NetherNet signaling listening on tcp/19132 over http, with WebRTC media on udp/19136
+[16:03:47] [Test worker/INFO] [Beacon]: Beacon is listening on 127.0.0.1:58707 (Bedrock 1.26.60 / protocol 2225, nio transport, 2 threads) in 29 ms
+[16:03:47] [beacon-network-15-1/INFO] [ClientLoginHandler]: Tester [offline] logged in from 127.0.0.1
+[16:03:47] [beacon-network-15-1/INFO] [ProxiedPlayer]: Tester connected to lobby
+[16:03:47] [Test worker/INFO] [Beacon]: Shutting down: test finished
+[16:03:48] [beacon-network-15-1/INFO] [ProxiedPlayer]: Tester disconnected: The proxy has stopped.
+[16:03:48] [Test worker/INFO] [Beacon]: Beacon stopped
+[16:03:48] [Test worker/INFO] [Beacon]: Added new sections to config.yml: groups, routing, scaling, cluster, accounts, queue, firewall, maintenance, api, console, nethernet, pairing (previous file saved as config.yml.bak)
+[16:03:48] [Test worker/INFO] [Output]: 
+[16:03:48] [Test worker/INFO] [Output]:   ____                                
+[16:03:48] [Test worker/INFO] [Output]:  | __ )  ___  __ _  ___ ___  _ __     
+[16:03:48] [Test worker/INFO] [Output]:  |  _ \ / _ \/ _` |/ __/ _ \| '_ \    
+[16:03:48] [Test worker/INFO] [Output]:  | |_) |  __/ (_| | (_| (_) | | | |   
+[16:03:48] [Test worker/INFO] [Output]:  |____/ \___|\__,_|\___\___/|_| |_|   
+[16:03:48] [Test worker/INFO] [Output]:    Bedrock proxy for PowerNukkitX · vdev
+[16:03:48] [Test worker/INFO] [Output]:    Bedrock 1.26.60 (protocol 2225) · Java 25 · nio transport
+[16:03:48] [Test worker/INFO] [Output]: 
+[16:03:48] [Test worker/INFO] [Beacon]: Starting Beacon dev on Java 25.0.4.1+1-LTS
+[16:03:48] [Test worker/WARN] [Beacon]: online-mode is off: anyone can join with any name. Only use this behind another authenticating layer or for testing.
+[16:03:48] [Test worker/INFO] [ServerRegistry]: Added server lobby (/127.0.0.1:59932)
+[16:03:48] [Test worker/INFO] [ServerRegistry]: Added server games (/127.0.0.1:59933)
+[16:03:48] [Test worker/INFO] [Beacon]: NetherNet identifies this network to players as 'beacon', with its identity key in C:\Users\alxpr\AppData\Local\Temp\junit-148521995867098756\nethernet-identity.pem
+[16:03:48] [Test worker/INFO] [Beacon]: NetherNet signaling listening on tcp/19132 over http, with WebRTC media on udp/19136
+[16:03:48] [Test worker/INFO] [Beacon]: Beacon link listening on 127.0.0.1:53761 for Beacon-PNX servers
+[16:03:48] [Test worker/INFO] [Beacon]: Beacon is listening on 127.0.0.1:59934 (Bedrock 1.26.60 / protocol 2225, nio transport, 2 threads) in 49 ms
+[16:03:48] [beacon-link-18-1/WARN] [Beacon]: Refused a Beacon link from /127.0.0.1:53762: wrong secret
+[16:03:48] [beacon-network-17-1/INFO] [ClientLoginHandler]: Tester [offline] logged in from 127.0.0.1
+[16:03:49] [beacon-network-17-1/INFO] [ProxiedPlayer]: Tester connected to games
+[16:03:49] [beacon-link-18-1/INFO] [Beacon]: Server games is linked (/127.0.0.1:53763)
+[16:03:49] [beacon-link-18-1/WARN] [Beacon]: Server games is no longer linked
+[16:03:51] [beacon-link-18-1/INFO] [Beacon]: Server games is linked (/127.0.0.1:53765)
+[16:03:51] [beacon-link-18-1/WARN] [Beacon]: Server games is no longer linked
+[16:03:52] [/WARN] [Beacon]: Server games crashed: moving its 1 player(s)
+[16:03:52] [beacon-network-17-1/INFO] [ProxiedPlayer]: Tester lost connection to games: Server games stopped responding
+[16:03:52] [beacon-network-17-1/INFO] [ProxiedPlayer]: Tester is switching to lobby
+[16:03:52] [Test worker/INFO] [Beacon]: Shutting down: test finished
+[16:03:54] [Test worker/INFO] [Beacon]: Beacon stopped
+[16:03:54] [Test worker/INFO] [Beacon]: Added new sections to config.yml: groups, routing, scaling, cluster, accounts, queue, maintenance, api, console, nethernet, pairing (previous file saved as config.yml.bak)
+[16:03:54] [Test worker/INFO] [Output]: 
+[16:03:54] [Test worker/INFO] [Output]:   ____                                
+[16:03:54] [Test worker/INFO] [Output]:  | __ )  ___  __ _  ___ ___  _ __     
+[16:03:54] [Test worker/INFO] [Output]:  |  _ \ / _ \/ _` |/ __/ _ \| '_ \    
+[16:03:54] [Test worker/INFO] [Output]:  | |_) |  __/ (_| | (_| (_) | | | |   
+[16:03:54] [Test worker/INFO] [Output]:  |____/ \___|\__,_|\___\___/|_| |_|   
+[16:03:54] [Test worker/INFO] [Output]:    Bedrock proxy for PowerNukkitX · vdev
+[16:03:54] [Test worker/INFO] [Output]:    Bedrock 1.26.60 (protocol 2225) · Java 25 · nio transport
+[16:03:54] [Test worker/INFO] [Output]: 
+[16:03:54] [Test worker/INFO] [Beacon]: Starting Beacon dev on Java 25.0.4.1+1-LTS
+[16:03:54] [Test worker/WARN] [Beacon]: online-mode is off: anyone can join with any name. Only use this behind another authenticating layer or for testing.
+[16:03:54] [Test worker/INFO] [ServerRegistry]: Added server lobby (/127.0.0.1:60073)
+[16:03:54] [Test worker/INFO] [ServerRegistry]: Added server games (/127.0.0.1:60075)
+[16:03:54] [/INFO] [Beacon]: Loaded the country database countries.csv (1 ranges in 3 ms)
+[16:03:54] [Test worker/INFO] [Beacon]: NetherNet identifies this network to players as 'beacon', with its identity key in C:\Users\alxpr\AppData\Local\Temp\junit-12745871218445246670\nethernet-identity.pem
+[16:03:54] [Test worker/INFO] [Beacon]: NetherNet signaling listening on tcp/19132 over http, with WebRTC media on udp/19136
+[16:03:54] [Test worker/INFO] [Beacon]: Beacon is listening on 127.0.0.1:60074 (Bedrock 1.26.60 / protocol 2225, nio transport, 2 threads) in 32 ms
+[16:03:54] [beacon-network-20-1/INFO] [ClientLoginHandler]: Refused /127.0.0.1:60076: geo-blocked
+[16:03:54] [/INFO] [Beacon]: Shutting down: test
+[16:03:54] [/INFO] [Beacon]: Beacon stopped
+[16:03:54] [Test worker/INFO] [Beacon]: Added new sections to config.yml: groups, routing, scaling, cluster, accounts, queue, firewall, maintenance, api, console, nethernet, pairing (previous file saved as config.yml.bak)
+[16:03:54] [Test worker/INFO] [Output]: 
+[16:03:54] [Test worker/INFO] [Output]:   ____                                
+[16:03:54] [Test worker/INFO] [Output]:  | __ )  ___  __ _  ___ ___  _ __     
+[16:03:54] [Test worker/INFO] [Output]:  |  _ \ / _ \/ _` |/ __/ _ \| '_ \    
+[16:03:54] [Test worker/INFO] [Output]:  | |_) |  __/ (_| | (_| (_) | | | |   
+[16:03:54] [Test worker/INFO] [Output]:  |____/ \___|\__,_|\___\___/|_| |_|   
+[16:03:54] [Test worker/INFO] [Output]:    Bedrock proxy for PowerNukkitX · vdev
+[16:03:54] [Test worker/INFO] [Output]:    Bedrock 1.26.60 (protocol 2225) · Java 25 · nio transport
+[16:03:54] [Test worker/INFO] [Output]: 
+[16:03:54] [Test worker/INFO] [Beacon]: Starting Beacon dev on Java 25.0.4.1+1-LTS
+[16:03:54] [Test worker/WARN] [Beacon]: online-mode is off: anyone can join with any name. Only use this behind another authenticating layer or for testing.
+[16:03:54] [Test worker/INFO] [ServerRegistry]: Added server lobby (/127.0.0.1:60073)
+[16:03:54] [Test worker/INFO] [ServerRegistry]: Added server games (/127.0.0.1:60077)
+[16:03:54] [Test worker/INFO] [Beacon]: NetherNet identifies this network to players as 'beacon', with its identity key in C:\Users\alxpr\AppData\Local\Temp\junit-12745871218445246670\nethernet-identity.pem
+[16:03:54] [Test worker/INFO] [Beacon]: NetherNet signaling listening on tcp/19132 over http, with WebRTC media on udp/19136
+[16:03:54] [Test worker/INFO] [Beacon]: Beacon is listening on 127.0.0.1:60074 (Bedrock 1.26.60 / protocol 2225, nio transport, 2 threads) in 27 ms
+[16:03:54] [beacon-network-21-1/INFO] [ClientLoginHandler]: Regular [offline] logged in from 127.0.0.1
+[16:03:54] [beacon-network-21-1/INFO] [ProxiedPlayer]: Regular connected to lobby
+[16:03:54] [beacon-network-21-2/INFO] [ClientLoginHandler]: Refused Newcomer: new player during attack mode
+[16:03:54] [beacon-network-21-1/INFO] [ClientLoginHandler]: Regular logged in again, closing the previous session
+[16:03:54] [beacon-network-21-1/INFO] [ClientLoginHandler]: Regular [offline] logged in from 127.0.0.1
+[16:03:54] [beacon-network-21-1/INFO] [ProxiedPlayer]: Regular connected to lobby
+[16:03:54] [Test worker/INFO] [Beacon]: Shutting down: test finished
+[16:03:56] [beacon-network-21-1/INFO] [ProxiedPlayer]: Regular disconnected: You logged in from another location.
+[16:03:56] [beacon-network-21-1/INFO] [ProxiedPlayer]: Regular disconnected: The proxy has stopped.
+[16:03:56] [Test worker/INFO] [Beacon]: Beacon stopped
+[16:03:56] [Test worker/INFO] [Beacon]: Added new sections to config.yml: groups, routing, scaling, cluster, accounts, queue, firewall, maintenance, api, console, nethernet, pairing (previous file saved as config.yml.bak)
+[16:03:56] [Test worker/INFO] [Output]: 
+[16:03:56] [Test worker/INFO] [Output]:   ____                                
+[16:03:56] [Test worker/INFO] [Output]:  | __ )  ___  __ _  ___ ___  _ __     
+[16:03:56] [Test worker/INFO] [Output]:  |  _ \ / _ \/ _` |/ __/ _ \| '_ \    
+[16:03:56] [Test worker/INFO] [Output]:  | |_) |  __/ (_| | (_| (_) | | | |   
+[16:03:56] [Test worker/INFO] [Output]:  |____/ \___|\__,_|\___\___/|_| |_|   
+[16:03:56] [Test worker/INFO] [Output]:    Bedrock proxy for PowerNukkitX · vdev
+[16:03:56] [Test worker/INFO] [Output]:    Bedrock 1.26.60 (protocol 2225) · Java 25 · nio transport
+[16:03:56] [Test worker/INFO] [Output]: 
+[16:03:56] [Test worker/INFO] [Beacon]: Starting Beacon dev on Java 25.0.4.1+1-LTS
+[16:03:56] [Test worker/WARN] [Beacon]: online-mode is off: anyone can join with any name. Only use this behind another authenticating layer or for testing.
+[16:03:56] [Test worker/INFO] [ServerRegistry]: Added server lobby (/127.0.0.1:65411)
+[16:03:56] [Test worker/INFO] [ServerRegistry]: Added server games (/127.0.0.1:65413)
+[16:03:56] [Test worker/INFO] [Beacon]: NetherNet identifies this network to players as 'beacon', with its identity key in C:\Users\alxpr\AppData\Local\Temp\junit-11046800511593713414\nethernet-identity.pem
+[16:03:56] [Test worker/INFO] [Beacon]: NetherNet signaling listening on tcp/19132 over http, with WebRTC media on udp/19136
+[16:03:56] [Test worker/INFO] [Beacon]: Beacon is listening on 127.0.0.1:65412 (Bedrock 1.26.60 / protocol 2225, nio transport, 2 threads) in 32 ms
+[16:03:56] [beacon-network-23-1/INFO] [ClientLoginHandler]: Tester [offline] logged in from 127.0.0.1
+[16:03:56] [beacon-network-23-1/INFO] [ProxiedPlayer]: Tester connected to lobby
+[16:03:56] [beacon-network-23-2/INFO] [ClientLoginHandler]: Refused Tester: banned (cheating)
+[16:03:56] [beacon-network-23-1/INFO] [ClientLoginHandler]: Tester logged in again, closing the previous session
+[16:03:56] [beacon-network-23-1/INFO] [ClientLoginHandler]: Tester [offline] logged in from 127.0.0.1
+[16:03:56] [beacon-network-23-1/INFO] [ProxiedPlayer]: Tester connected to lobby
+[16:03:56] [beacon-network-23-2/INFO] [ClientLoginHandler]: Refused /127.0.0.1:56181: the address is banned (network abuse)
+[16:03:56] [Test worker/INFO] [Beacon]: Shutting down: test finished
+[16:03:57] [beacon-network-23-1/INFO] [ProxiedPlayer]: Tester disconnected: You are banned from this network.
+Reason: cheating
+Expires: 2026-10-26 16:08 (5m)
+[16:03:58] [beacon-network-23-1/INFO] [ProxiedPlayer]: Tester disconnected: You are banned from this network.
+Reason: network abuse
+Expires: never
+[16:03:58] [Test worker/INFO] [Beacon]: Beacon stopped
+[16:03:58] [Test worker/INFO] [Beacon]: Added new sections to config.yml: groups, routing, scaling, cluster, accounts, queue, firewall, maintenance, api, console, nethernet, pairing (previous file saved as config.yml.bak)
+[16:03:58] [Test worker/INFO] [Output]: 
+[16:03:58] [Test worker/INFO] [Output]:   ____                                
+[16:03:58] [Test worker/INFO] [Output]:  | __ )  ___  __ _  ___ ___  _ __     
+[16:03:58] [Test worker/INFO] [Output]:  |  _ \ / _ \/ _` |/ __/ _ \| '_ \    
+[16:03:58] [Test worker/INFO] [Output]:  | |_) |  __/ (_| | (_| (_) | | | |   
+[16:03:58] [Test worker/INFO] [Output]:  |____/ \___|\__,_|\___\___/|_| |_|   
+[16:03:58] [Test worker/INFO] [Output]:    Bedrock proxy for PowerNukkitX · vdev
+[16:03:58] [Test worker/INFO] [Output]:    Bedrock 1.26.60 (protocol 2225) · Java 25 · nio transport
+[16:03:58] [Test worker/INFO] [Output]: 
+[16:03:58] [Test worker/INFO] [Beacon]: Starting Beacon dev on Java 25.0.4.1+1-LTS
+[16:03:58] [Test worker/WARN] [Beacon]: online-mode is off: anyone can join with any name. Only use this behind another authenticating layer or for testing.
+[16:03:58] [Test worker/INFO] [ServerRegistry]: Added server lobby (/127.0.0.1:62825)
+[16:03:58] [Test worker/INFO] [ServerRegistry]: Added server games (/127.0.0.1:62826)
+[16:03:58] [Test worker/INFO] [Beacon]: NetherNet identifies this network to players as 'beacon', with its identity key in C:\Users\alxpr\AppData\Local\Temp\junit-10897312966669791764\nethernet-identity.pem
+[16:03:58] [Test worker/INFO] [Beacon]: NetherNet signaling listening on tcp/19132 over http, with WebRTC media on udp/19136
+[16:03:58] [Test worker/INFO] [Beacon]: Beacon is listening on 127.0.0.1:62827 (Bedrock 1.26.60 / protocol 2225, nio transport, 2 threads) in 32 ms
+[16:03:58] [beacon-network-25-1/INFO] [ClientLoginHandler]: Tester [offline] logged in from 127.0.0.1
+[16:03:59] [beacon-network-25-1/INFO] [ProxiedPlayer]: Tester could not connect to games: the server did not answer
+[16:03:59] [beacon-network-25-1/INFO] [ProxiedPlayer]: Tester connected to lobby
+[16:04:01] [Test worker/INFO] [Beacon]: Shutting down: test finished
+[16:04:02] [beacon-network-25-1/INFO] [ProxiedPlayer]: Tester disconnected: The proxy has stopped.
+[16:04:02] [Test worker/INFO] [Beacon]: Beacon stopped
+[16:04:02] [Test worker/INFO] [Beacon]: Added new sections to config.yml: groups, routing, cluster, accounts, queue, firewall, maintenance, api, console, nethernet, pairing (previous file saved as config.yml.bak)
+[16:04:02] [Test worker/INFO] [Output]: 
+[16:04:02] [Test worker/INFO] [Output]:   ____                                
+[16:04:02] [Test worker/INFO] [Output]:  | __ )  ___  __ _  ___ ___  _ __     
+[16:04:02] [Test worker/INFO] [Output]:  |  _ \ / _ \/ _` |/ __/ _ \| '_ \    
+[16:04:02] [Test worker/INFO] [Output]:  | |_) |  __/ (_| | (_| (_) | | | |   
+[16:04:02] [Test worker/INFO] [Output]:  |____/ \___|\__,_|\___\___/|_| |_|   
+[16:04:02] [Test worker/INFO] [Output]:    Bedrock proxy for PowerNukkitX · vdev
+[16:04:02] [Test worker/INFO] [Output]:    Bedrock 1.26.60 (protocol 2225) · Java 25 · nio transport
+[16:04:02] [Test worker/INFO] [Output]: 
+[16:04:02] [Test worker/INFO] [Beacon]: Starting Beacon dev on Java 25.0.4.1+1-LTS
+[16:04:02] [Test worker/WARN] [Beacon]: online-mode is off: anyone can join with any name. Only use this behind another authenticating layer or for testing.
+[16:04:02] [Test worker/INFO] [ServerRegistry]: Added server lobby (/127.0.0.1:60144)
+[16:04:02] [Test worker/INFO] [ServerRegistry]: Added server games (/127.0.0.1:60145)
+[16:04:02] [Test worker/INFO] [Beacon]: NetherNet identifies this network to players as 'beacon', with its identity key in C:\Users\alxpr\AppData\Local\Temp\junit-7645126269043303227\nethernet-identity.pem
+[16:04:02] [Test worker/INFO] [Beacon]: NetherNet signaling listening on tcp/19132 over http, with WebRTC media on udp/19136
+[16:04:02] [Test worker/INFO] [Beacon]: Beacon is listening on 127.0.0.1:60142 (Bedrock 1.26.60 / protocol 2225, nio transport, 2 threads) in 39 ms
+[16:04:03] [/INFO] [Beacon]: Scaling arena up: starting arena-1 (keeping 1 server(s) up)
+[16:04:04] [/INFO] [Beacon]: arena-1 is up and joins arena
+[16:04:05] [beacon-network-27-1/INFO] [ClientLoginHandler]: Alpha [offline] logged in from 127.0.0.1
+[16:04:05] [beacon-network-27-1/INFO] [ProxiedPlayer]: Alpha connected to arena-1
+[16:04:05] [/INFO] [Beacon]: Scaling arena up: starting arena-2 (1/2 players (50%))
+[16:04:06] [/INFO] [Beacon]: arena-2 is up and joins arena
+[16:04:07] [beacon-network-27-2/INFO] [ClientLoginHandler]: Beta [offline] logged in from 127.0.0.1
+[16:04:07] [beacon-network-27-2/INFO] [ProxiedPlayer]: Beta connected to arena-2
+[16:04:08] [beacon-network-27-2/INFO] [ProxiedPlayer]: Beta disconnected: bye
+[16:04:16] [/INFO] [Beacon]: Scaling arena down: stopping arena-2 (empty for 10 s)
+[16:04:17] [Test worker/INFO] [Beacon]: Shutting down: test finished
+[16:04:18] [beacon-network-27-1/INFO] [ProxiedPlayer]: Alpha disconnected: The proxy has stopped.
+[16:04:18] [Test worker/INFO] [Beacon]: Scaling arena down: stopping arena-1 (the proxy is stopping)
+[16:04:18] [Test worker/INFO] [Beacon]: Beacon stopped
+[16:04:18] [Test worker/INFO] [Beacon]: Added new sections to config.yml: groups, routing, scaling, cluster, accounts, queue, firewall, maintenance, api, console, nethernet, pairing (previous file saved as config.yml.bak)
+[16:04:18] [Test worker/INFO] [Output]: 
+[16:04:18] [Test worker/INFO] [Output]:   ____                                
+[16:04:18] [Test worker/INFO] [Output]:  | __ )  ___  __ _  ___ ___  _ __     
+[16:04:18] [Test worker/INFO] [Output]:  |  _ \ / _ \/ _` |/ __/ _ \| '_ \    
+[16:04:18] [Test worker/INFO] [Output]:  | |_) |  __/ (_| | (_| (_) | | | |   
+[16:04:18] [Test worker/INFO] [Output]:  |____/ \___|\__,_|\___\___/|_| |_|   
+[16:04:18] [Test worker/INFO] [Output]:    Bedrock proxy for PowerNukkitX · vdev
+[16:04:18] [Test worker/INFO] [Output]:    Bedrock 1.26.60 (protocol 2225) · Java 25 · nio transport
+[16:04:18] [Test worker/INFO] [Output]: 
+[16:04:18] [Test worker/INFO] [Beacon]: Starting Beacon dev on Java 25.0.4.1+1-LTS
+[16:04:18] [Test worker/WARN] [Beacon]: online-mode is off: anyone can join with any name. Only use this behind another authenticating layer or for testing.
+[16:04:18] [Test worker/INFO] [ServerRegistry]: Added server lobby (/127.0.0.1:54245)
+[16:04:18] [Test worker/INFO] [ServerRegistry]: Added server games (/127.0.0.1:54246)
+[16:04:18] [Test worker/INFO] [Beacon]: NetherNet identifies this network to players as 'beacon', with its identity key in C:\Users\alxpr\AppData\Local\Temp\junit-11051294172878382716\nethernet-identity.pem
+[16:04:18] [Test worker/INFO] [Beacon]: NetherNet signaling listening on tcp/19132 over http, with WebRTC media on udp/19136
+[16:04:18] [Test worker/INFO] [Beacon]: Beacon is listening on 127.0.0.1:54247 (Bedrock 1.26.60 / protocol 2225, nio transport, 2 threads) in 60 ms
+[16:04:18] [beacon-network-29-1/INFO] [ClientLoginHandler]: Tester [offline] logged in from 127.0.0.1
+[16:04:18] [beacon-network-29-1/INFO] [ProxiedPlayer]: Tester connected to lobby
+[16:04:18] [beacon-network-29-1/INFO] [ProxiedPlayer]: Tester is switching to games (fast)
+[16:04:29] [beacon-network-29-1/INFO] [ProxiedPlayer]: Tester connected to games (fast switch, 10141 ms)
+[16:04:29] [beacon-network-29-1/INFO] [ProxiedPlayer]: Tester is switching to lobby (fast)
+[16:04:39] [beacon-network-29-1/WARN] [ProxiedPlayer]: Fast switch of Tester to lobby failed (timed out) in phase LOADING after 10003 ms; reconnecting instead. Steps: [+75 ms] logged in; client packets since the takeover (id=count): {}
+[16:04:39] [beacon-network-29-1/INFO] [ProxiedPlayer]: Tester is switching to lobby
+[16:04:39] [Test worker/INFO] [Beacon]: Shutting down: test finished
+[16:04:40] [Test worker/INFO] [Beacon]: Beacon stopped
+[16:04:40] [Test worker/INFO] [Beacon]: Added new sections to config.yml: groups, routing, scaling, cluster, queue, firewall, maintenance, api, console, nethernet, pairing (previous file saved as config.yml.bak)
+[16:04:40] [Test worker/INFO] [Output]: 
+[16:04:40] [Test worker/INFO] [Output]:   ____                                
+[16:04:40] [Test worker/INFO] [Output]:  | __ )  ___  __ _  ___ ___  _ __     
+[16:04:40] [Test worker/INFO] [Output]:  |  _ \ / _ \/ _` |/ __/ _ \| '_ \    
+[16:04:40] [Test worker/INFO] [Output]:  | |_) |  __/ (_| | (_| (_) | | | |   
+[16:04:40] [Test worker/INFO] [Output]:  |____/ \___|\__,_|\___\___/|_| |_|   
+[16:04:40] [Test worker/INFO] [Output]:    Bedrock proxy for PowerNukkitX · vdev
+[16:04:40] [Test worker/INFO] [Output]:    Bedrock 1.26.60 (protocol 2225) · Java 25 · nio transport
+[16:04:40] [Test worker/INFO] [Output]: 
+[16:04:40] [Test worker/INFO] [Beacon]: Starting Beacon dev on Java 25.0.4.1+1-LTS
+[16:04:40] [Test worker/WARN] [Beacon]: online-mode is off: anyone can join with any name. Only use this behind another authenticating layer or for testing.
+[16:04:40] [Test worker/INFO] [ServerRegistry]: Added server lobby (/127.0.0.1:53115)
+[16:04:40] [Test worker/INFO] [ServerRegistry]: Added server games (/127.0.0.1:53117)
+[16:04:40] [Test worker/INFO] [Beacon]: NetherNet identifies this network to players as 'beacon', with its identity key in C:\Users\alxpr\AppData\Local\Temp\junit-703029031722313925\nethernet-identity.pem
+[16:04:40] [Test worker/INFO] [Beacon]: NetherNet signaling listening on tcp/19132 over http, with WebRTC media on udp/19136
+[16:04:40] [Test worker/INFO] [Beacon]: Beacon is listening on 127.0.0.1:53116 (Bedrock 1.26.60 / protocol 2225, nio transport, 2 threads) in 28 ms
+[16:04:40] [beacon-network-31-1/INFO] [ClientLoginHandler]: Refused Stranger: not on the whitelist
+[16:04:40] [beacon-network-31-2/INFO] [ClientLoginHandler]: Stranger [offline] logged in from 127.0.0.1
+[16:04:40] [beacon-network-31-2/INFO] [ProxiedPlayer]: Stranger connected to lobby
+[16:04:40] [beacon-network-31-1/INFO] [ClientLoginHandler]: Mod [offline] logged in from 127.0.0.1
+[16:04:40] [/INFO] [Beacon]: Mod must pass two-factor authentication
+[16:04:40] [beacon-network-31-1/INFO] [ProxiedPlayer]: Mod connected to lobby
+[16:04:41] [/INFO] [Beacon]: Mod passed two-factor authentication
+[16:04:41] [beacon-network-31-2/INFO] [ClientLoginHandler]: Mod logged in again, closing the previous session
+[16:04:41] [beacon-network-31-2/INFO] [ClientLoginHandler]: Mod [offline] logged in from 127.0.0.1
+[16:04:41] [beacon-network-31-2/INFO] [ProxiedPlayer]: Mod connected to lobby
+[16:04:41] [Test worker/INFO] [Beacon]: Shutting down: test finished
+[16:04:42] [beacon-network-31-1/INFO] [ProxiedPlayer]: Mod disconnected: You logged in from another location.
+[16:04:42] [beacon-network-31-2/INFO] [ProxiedPlayer]: Stranger disconnected: The proxy has stopped.
+[16:04:42] [beacon-network-31-2/INFO] [ProxiedPlayer]: Mod disconnected: The proxy has stopped.
+[16:04:42] [Test worker/INFO] [Beacon]: Beacon stopped
+[16:04:42] [Test worker/INFO] [Beacon]: Added new sections to config.yml: scaling, cluster, accounts, queue, firewall, maintenance, console, nethernet, pairing (previous file saved as config.yml.bak)
+[16:04:42] [Test worker/INFO] [Output]: 
+[16:04:42] [Test worker/INFO] [Output]:   ____                                
+[16:04:42] [Test worker/INFO] [Output]:  | __ )  ___  __ _  ___ ___  _ __     
+[16:04:42] [Test worker/INFO] [Output]:  |  _ \ / _ \/ _` |/ __/ _ \| '_ \    
+[16:04:42] [Test worker/INFO] [Output]:  | |_) |  __/ (_| | (_| (_) | | | |   
+[16:04:42] [Test worker/INFO] [Output]:  |____/ \___|\__,_|\___\___/|_| |_|   
+[16:04:42] [Test worker/INFO] [Output]:    Bedrock proxy for PowerNukkitX · vdev
+[16:04:42] [Test worker/INFO] [Output]:    Bedrock 1.26.60 (protocol 2225) · Java 25 · nio transport
+[16:04:42] [Test worker/INFO] [Output]: 
+[16:04:42] [Test worker/INFO] [Beacon]: Starting Beacon dev on Java 25.0.4.1+1-LTS
+[16:04:42] [Test worker/WARN] [Beacon]: online-mode is off: anyone can join with any name. Only use this behind another authenticating layer or for testing.
+[16:04:42] [Test worker/INFO] [ServerRegistry]: Added server lobby (/127.0.0.1:53125)
+[16:04:42] [Test worker/INFO] [ServerRegistry]: Added server games (/127.0.0.1:53126)
+[16:04:42] [Test worker/INFO] [Beacon]: NetherNet identifies this network to players as 'beacon', with its identity key in C:\Users\alxpr\AppData\Local\Temp\junit-4866094385182868417\nethernet-identity.pem
+[16:04:42] [Test worker/INFO] [Beacon]: NetherNet signaling listening on tcp/19132 over http, with WebRTC media on udp/19136
+[16:04:42] [Test worker/INFO] [Beacon]: REST API listening on http://127.0.0.1:53782/api
+[16:04:42] [Test worker/INFO] [Beacon]: Beacon is listening on 127.0.0.1:53127 (Bedrock 1.26.60 / protocol 2225, nio transport, 2 threads) in 23 ms
+[16:04:42] [beacon-network-33-1/INFO] [ClientLoginHandler]: Alpha [offline] logged in from 127.0.0.1
+[16:04:42] [beacon-network-33-1/INFO] [ProxiedPlayer]: Alpha connected to lobby
+[16:04:42] [beacon-network-33-2/INFO] [ClientLoginHandler]: Beta [offline] logged in from 127.0.0.1
+[16:04:42] [beacon-network-33-2/INFO] [ProxiedPlayer]: Beta connected to games
+[16:04:42] [/WARN] [Beacon]: games is now in maintenance (1 player(s) moved)
+[16:04:42] [beacon-network-33-2/INFO] [ProxiedPlayer]: Beta is switching to lobby
+[16:04:43] [Test worker/INFO] [Beacon]: Shutting down: test finished
+[16:04:44] [beacon-network-33-1/INFO] [ProxiedPlayer]: Alpha disconnected: The proxy has stopped.
+[16:04:44] [Test worker/INFO] [Beacon]: Beacon stopped
+[16:04:44] [Test worker/INFO] [Beacon]: Added new sections to config.yml: groups, routing, scaling, cluster, accounts, queue, firewall, maintenance, api, console, nethernet, pairing (previous file saved as config.yml.bak)
+[16:04:44] [Test worker/INFO] [Output]: 
+[16:04:44] [Test worker/INFO] [Output]:   ____                                
+[16:04:44] [Test worker/INFO] [Output]:  | __ )  ___  __ _  ___ ___  _ __     
+[16:04:44] [Test worker/INFO] [Output]:  |  _ \ / _ \/ _` |/ __/ _ \| '_ \    
+[16:04:44] [Test worker/INFO] [Output]:  | |_) |  __/ (_| | (_| (_) | | | |   
+[16:04:44] [Test worker/INFO] [Output]:  |____/ \___|\__,_|\___\___/|_| |_|   
+[16:04:44] [Test worker/INFO] [Output]:    Bedrock proxy for PowerNukkitX · vdev
+[16:04:44] [Test worker/INFO] [Output]:    Bedrock 1.26.60 (protocol 2225) · Java 25 · nio transport
+[16:04:44] [Test worker/INFO] [Output]: 
+[16:04:44] [Test worker/INFO] [Beacon]: Starting Beacon dev on Java 25.0.4.1+1-LTS
+[16:04:44] [Test worker/WARN] [Beacon]: online-mode is off: anyone can join with any name. Only use this behind another authenticating layer or for testing.
+[16:04:44] [Test worker/INFO] [ServerRegistry]: Added server lobby (/127.0.0.1:53133)
+[16:04:44] [Test worker/INFO] [ServerRegistry]: Added server games (/127.0.0.1:53134)
+[16:04:44] [Test worker/INFO] [Beacon]: NetherNet identifies this network to players as 'beacon', with its identity key in C:\Users\alxpr\AppData\Local\Temp\junit-14478420108734065059\nethernet-identity.pem
+[16:04:44] [Test worker/INFO] [Beacon]: NetherNet signaling listening on tcp/19132 over http, with WebRTC media on udp/19136
+[16:04:44] [Test worker/INFO] [Beacon]: Beacon is listening on 127.0.0.1:53135 (Bedrock 1.26.60 / protocol 2225, nio transport, 2 threads) in 23 ms
+[16:04:44] [beacon-network-36-1/INFO] [ClientLoginHandler]: Tester [offline] logged in from 127.0.0.1
+[16:04:44] [beacon-network-36-1/INFO] [ProxiedPlayer]: Tester connected to lobby
+[16:04:44] [beacon-network-36-1/INFO] [ProxiedPlayer]: Tester is switching to games
+[16:04:44] [beacon-network-36-2/INFO] [ClientLoginHandler]: Tester [offline] logged in from 127.0.0.1 (switching to games)
+[16:04:44] [beacon-network-36-2/INFO] [ProxiedPlayer]: Tester connected to games
+[16:04:44] [beacon-network-36-2/INFO] [ProxiedPlayer]: Tester was kicked from games: Server closing
+[16:04:44] [beacon-network-36-2/INFO] [ProxiedPlayer]: Tester is switching to lobby
+[16:04:44] [beacon-network-36-1/INFO] [ClientLoginHandler]: Tester [offline] logged in from 127.0.0.1 (switching to lobby)
+[16:04:44] [beacon-network-36-1/INFO] [ProxiedPlayer]: Tester connected to lobby
+[16:04:44] [/INFO] [Beacon]: Shutting down: test
+[16:04:46] [beacon-network-36-1/INFO] [ProxiedPlayer]: Tester disconnected: The proxy has stopped.
+[16:04:46] [/INFO] [Beacon]: Beacon stopped
+[16:04:46] [Test worker/INFO] [Beacon]: Added new sections to config.yml: groups, routing, scaling, cluster, accounts, queue, firewall, maintenance, api, console, nethernet, pairing (previous file saved as config.yml.bak)
+[16:04:46] [Test worker/INFO] [Output]: 
+[16:04:46] [Test worker/INFO] [Output]:   ____                                
+[16:04:46] [Test worker/INFO] [Output]:  | __ )  ___  __ _  ___ ___  _ __     
+[16:04:46] [Test worker/INFO] [Output]:  |  _ \ / _ \/ _` |/ __/ _ \| '_ \    
+[16:04:46] [Test worker/INFO] [Output]:  | |_) |  __/ (_| | (_| (_) | | | |   
+[16:04:46] [Test worker/INFO] [Output]:  |____/ \___|\__,_|\___\___/|_| |_|   
+[16:04:46] [Test worker/INFO] [Output]:    Bedrock proxy for PowerNukkitX · vdev
+[16:04:46] [Test worker/INFO] [Output]:    Bedrock 1.26.60 (protocol 2225) · Java 25 · nio transport
+[16:04:46] [Test worker/INFO] [Output]: 
+[16:04:46] [Test worker/INFO] [Beacon]: Starting Beacon dev on Java 25.0.4.1+1-LTS
+[16:04:46] [Test worker/WARN] [Beacon]: online-mode is off: anyone can join with any name. Only use this behind another authenticating layer or for testing.
+[16:04:46] [Test worker/INFO] [ServerRegistry]: Added server lobby (/127.0.0.1:61920)
+[16:04:46] [Test worker/INFO] [ServerRegistry]: Added server games (/127.0.0.1:61922)
+[16:04:46] [Test worker/INFO] [Beacon]: NetherNet identifies this network to players as 'beacon', with its identity key in C:\Users\alxpr\AppData\Local\Temp\junit-1928158647170116429\nethernet-identity.pem
+[16:04:46] [Test worker/INFO] [Beacon]: NetherNet signaling listening on tcp/19132 over http, with WebRTC media on udp/19136
+[16:04:46] [Test worker/INFO] [Beacon]: Beacon is listening on 127.0.0.1:61921 (Bedrock 1.26.60 / protocol 2225, nio transport, 2 threads) in 18 ms
+[16:04:46] [Test worker/INFO] [Beacon]: Added new sections to config.yml: groups, routing, scaling, cluster, accounts, queue, firewall, maintenance, api, console, link, nethernet, pairing (previous file saved as config.yml.bak)
+[16:04:46] [Test worker/INFO] [Beacon]: Shutting down: test finished
+[16:04:46] [Test worker/INFO] [Beacon]: Beacon stopped
+[16:04:46] [Test worker/INFO] [Beacon]: Added new sections to config.yml: groups, routing, scaling, cluster, accounts, queue, firewall, maintenance, api, console, nethernet, pairing (previous file saved as config.yml.bak)
+[16:04:46] [Test worker/INFO] [Output]: 
+[16:04:46] [Test worker/INFO] [Output]:   ____                                
+[16:04:46] [Test worker/INFO] [Output]:  | __ )  ___  __ _  ___ ___  _ __     
+[16:04:46] [Test worker/INFO] [Output]:  |  _ \ / _ \/ _` |/ __/ _ \| '_ \    
+[16:04:46] [Test worker/INFO] [Output]:  | |_) |  __/ (_| | (_| (_) | | | |   
+[16:04:46] [Test worker/INFO] [Output]:  |____/ \___|\__,_|\___\___/|_| |_|   
+[16:04:46] [Test worker/INFO] [Output]:    Bedrock proxy for PowerNukkitX · vdev
+[16:04:46] [Test worker/INFO] [Output]:    Bedrock 1.26.60 (protocol 2225) · Java 25 · nio transport
+[16:04:46] [Test worker/INFO] [Output]: 
+[16:04:46] [Test worker/INFO] [Beacon]: Starting Beacon dev on Java 25.0.4.1+1-LTS
+[16:04:46] [Test worker/WARN] [Beacon]: online-mode is off: anyone can join with any name. Only use this behind another authenticating layer or for testing.
+[16:04:46] [Test worker/INFO] [ServerRegistry]: Added server lobby (/127.0.0.1:61923)
+[16:04:46] [Test worker/INFO] [ServerRegistry]: Added server games (/127.0.0.1:61924)
+[16:04:46] [Test worker/INFO] [Beacon]: NetherNet identifies this network to players as 'beacon', with its identity key in C:\Users\alxpr\AppData\Local\Temp\junit-8877173082726176739\nethernet-identity.pem
+[16:04:46] [Test worker/INFO] [Beacon]: NetherNet signaling listening on tcp/19132 over http, with WebRTC media on udp/19136
+[16:04:46] [Test worker/INFO] [Beacon]: Beacon is listening on 127.0.0.1:61925 (Bedrock 1.26.60 / protocol 2225, nio transport, 2 threads) in 19 ms
+[16:04:46] [beacon-network-40-1/INFO] [ClientLoginHandler]: Tester [offline] logged in from 127.0.0.1
+[16:04:46] [beacon-network-40-1/INFO] [ProxiedPlayer]: Tester connected to games
+[16:04:46] [Test worker/WARN] [Beacon]: games is now in maintenance (1 player(s) moved)
+[16:04:46] [beacon-network-40-1/INFO] [ProxiedPlayer]: Tester is switching to lobby
+[16:04:46] [beacon-network-40-2/INFO] [ClientLoginHandler]: Tester [offline] logged in from 127.0.0.1 (switching to lobby)
+[16:04:46] [beacon-network-40-2/INFO] [ProxiedPlayer]: Tester connected to lobby
+[16:04:46] [Test worker/INFO] [Beacon]: Maintenance of the network starts in 2s
+[16:04:48] [/WARN] [Beacon]: The network is now in maintenance (1 player(s) disconnected)
+[16:04:48] [beacon-network-40-1/INFO] [ClientLoginHandler]: Refused Visitor: the network is in maintenance
+[16:04:48] [beacon-network-40-2/INFO] [ClientLoginHandler]: Admin [offline] logged in from 127.0.0.1
+[16:04:48] [beacon-network-40-2/INFO] [ProxiedPlayer]: Admin connected to games
+[16:04:48] [Test worker/INFO] [Beacon]: Network maintenance is over
+[16:04:48] [beacon-network-40-1/INFO] [ClientLoginHandler]: Visitor [offline] logged in from 127.0.0.1
+[16:04:48] [beacon-network-40-1/INFO] [ProxiedPlayer]: Visitor connected to lobby
+[16:04:48] [Test worker/INFO] [Beacon]: Shutting down: test finished
+[16:04:50] [beacon-network-40-2/INFO] [ProxiedPlayer]: Tester disconnected: The network is under maintenance.
+Come back in a moment!
+[16:04:50] [beacon-network-40-1/INFO] [ProxiedPlayer]: Visitor disconnected: The proxy has stopped.
+[16:04:50] [beacon-network-40-2/INFO] [ProxiedPlayer]: Admin disconnected: The proxy has stopped.
+[16:04:50] [Test worker/INFO] [Beacon]: Beacon stopped
+[16:04:50] [Test worker/INFO] [Beacon]: Added new sections to config.yml: groups, routing, scaling, cluster, accounts, queue, firewall, maintenance, api, console, link, nethernet, pairing (previous file saved as config.yml.bak)
+[16:04:50] [/ERROR] [EventManagerImpl]: Event handler org.pnx.beacon.proxy.event.EventManagerImplTest$$Lambda/0x00000000136ce240 of Beacon failed on TestEvent
+java.lang.IllegalStateException: handler bug
+	at org.pnx.beacon.proxy.event.EventManagerImplTest.lambda$handlersRunInOrderAndFailuresAreIsolated$0(EventManagerImplTest.java:59)
+	at org.pnx.beacon.proxy.event.EventManagerImpl.lambda$subscribe$0(EventManagerImpl.java:85)
+	at org.pnx.beacon.proxy.event.EventManagerImpl.dispatch(EventManagerImpl.java:132)
+	at org.pnx.beacon.proxy.event.EventManagerImpl.lambda$fire$0(EventManagerImpl.java:110)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.run(CompletableFuture.java:1789)
+	at java.base/java.util.concurrent.ThreadPerTaskExecutor$TaskRunner.run(ThreadPerTaskExecutor.java:291)
+	at java.base/java.lang.VirtualThread.run(VirtualThread.java:460)
+[16:04:50] [Test worker/WARN] [Beacon]: Banned 192.0.2.50 for 600 s: too many connection attempts
+[16:04:50] [Test worker/INFO] [Beacon]: Loaded the country database country.csv (3 ranges in 0 ms)
+[16:04:50] [Test worker/INFO] [Beacon]: Loaded the ASN database asn.csv.gz (2 ranges in 0 ms)
+[16:04:50] [Test worker/WARN] [Beacon]: Bot attack detected (6 connections in a second): only known players can join for 1 min
+[16:04:50] [Test worker/INFO] [Beacon]: Blocklist C:\Users\alxpr\AppData\Local\Temp\junit-1463651492861799130\list.netset: 4 range(s)
+[16:04:50] [Test worker/ERROR] [Beacon]: Cannot read blocklist C:\Users\alxpr\AppData\Local\Temp\junit-1463651492861799130\missing.txt: C:\Users\alxpr\AppData\Local\Temp\junit-1463651492861799130\missing.txt
+[16:04:50] [Test worker/INFO] [Beacon]: Blocklists loaded: 4 range(s) from 2 source(s)
+[16:04:50] [Test worker/INFO] [ServerRegistry]: Added server lobby1 (/127.0.0.1:19133)
+[16:04:50] [Test worker/INFO] [ServerRegistry]: Added server lobby2 (/127.0.0.1:19134)
+[16:04:50] [Test worker/INFO] [ServerRegistry]: Added server lobby3 (/127.0.0.1:19135)
+[16:04:50] [Test worker/INFO] [ServerRegistry]: Added server games (/127.0.0.1:19136)
+[16:04:50] [Test worker/INFO] [ServerRegistry]: Added server lobby1 (/127.0.0.1:19133)
+[16:04:50] [Test worker/INFO] [ServerRegistry]: Added server lobby2 (/127.0.0.1:19134)
+[16:04:50] [Test worker/INFO] [ServerRegistry]: Added server lobby3 (/127.0.0.1:19135)
+[16:04:50] [Test worker/INFO] [ServerRegistry]: Added server games (/127.0.0.1:19136)
+[16:04:50] [Test worker/INFO] [ServerRegistry]: Added server lobby1 (/127.0.0.1:19133)
+[16:04:50] [Test worker/INFO] [ServerRegistry]: Added server lobby2 (/127.0.0.1:19134)
+[16:04:50] [Test worker/INFO] [ServerRegistry]: Added server lobby3 (/127.0.0.1:19135)
+[16:04:50] [Test worker/INFO] [ServerRegistry]: Added server games (/127.0.0.1:19136)

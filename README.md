@@ -22,57 +22,60 @@
 
 ## Why Beacon?
 
-Beacon is a proxy **Minecraft Bedrock Edition** designed for for **PowerNukkitX (PNX)**. It provides a
-single entry point for your network and intelligently connects your players to your lobbies,
-survival servers, or mini-games, without forcing them leaving the network when they change servers.
+Beacon is a **Minecraft Bedrock Edition** proxy designed for **PowerNukkitX (PNX)**. It provides a
+single entry point for your network and intelligently connects players to your lobbies, survival
+servers, or minigames — without dropping them from the network when they switch servers.
 
-Designed for the networks that want go beyond a simple proxy, Beacon combines :
+Beyond a plain proxy, Beacon combines:
 
-- **Smooth navigation** with `/server`, `/hub`, fast transsfers and fallback servers.
-- **Secure forwarding** : identity, XUID, UUID and real address are forwarded with a signature
+- **Smooth navigation** with `/server`, `/hub`, fast transfers and fallback servers.
+- **Secure forwarding**: identity, XUID, UUID and the real address are forwarded with a signature
   verified by the Beacon-PNX plugin.
-- **Complete administruntion** : permissions, maintenance, firewall, bans, whitelist, 2FA, and console.
-- **Smart routing** : server groups, balancing by player count or latency,
-  queues, and auto-scaling.
-- **High-performance architecture** : lightonight network relay, transsports native and compatibility with the
-  Bedrock protocol evolution.
+- **Two transports**: classic **RakNet** *and* **NetherNet** (WebRTC) — the transport Minecraft
+  Bedrock 1.26.60+ (protocol 2225) is moving to — served from one listener, no extra configuration.
+- **Complete administration**: permissions, maintenance, firewall, bans, whitelist, 2FA, console.
+- **Smart routing**: server groups, balancing by player count or latency, queues, auto-scaling.
+- **Simple installation**: server pairing hands each PNX server its forwarding secret automatically.
+- **High-performance architecture**: lightweight network relay, native transports, and readiness for
+  the evolution of the Bedrock protocol.
+- **Extensibility**: Java API for proxy-side plugins.
 
-> **Current version :** `1.0.0-SNAPSHOT` · **Java 25** · Bedrock **1.26.50 to 1.26.60** ·
+> **Current version:** `1.0.0-SNAPSHOT` · **Java 25** · Bedrock **1.26.50 – 1.26.60** ·
 > PowerNukkitX **3.0.5**
-
-## Key features
 
 | Feature | What Beacon provides |
 |---|---|
 | Proxy network | One public address for multiple PNX servers |
+| Transports | RakNet **and** NetherNet (WebRTC) side by side on the listener port |
 | Routing | Lobbies, groups, fallback, and selection by load or latency |
-| Trunnsfers | Change servers without losing the network experience |
-| Security | Signed forwarding, Xbox Live, firewall, IP/CIDR bans, and anti-bot |
-| Administruntion | Network commands, permissions, maintenance, and configuruntion reloads |
-| PNX integruntion | Companion plugin to protect and enhance every backend server |
+| Transfers | Change servers without leaving the network (fast or reconnect) |
+| Security | Signed forwarding, Xbox Live, firewall, IP/CIDR bans, anti-bot |
+| Administration | Network commands, permissions, maintenance, config reloads |
+| PNX integration | Companion plugin to protect and enhance every backend server |
 | Extensibility | Java API for developing proxy-side plugins |
-| Observability | Health checks, latency, status of the servers, REST and WebSocket API |
+| Observability | Health checks, latency, server status, REST + WebSocket + Prometheus |
 
 ---
 
 ## Table of contents
 
 1. [How it works](#1-how-it-works)
-2. [What is in the project](#2-this-thatl-y-a-in-the-project)
+2. [What is in the project](#2-what-is-in-the-project)
 3. [Prerequisites](#3-prerequisites)
-4. [Building](#4-build)
-5. [Step-by-step installation (test network on your PC)](#5-installation-not-to-not-network-of-test-on-your-pc)
-6. [test it yourself: checklist](#6-test-your-same--the-checklist)
-7. [Beacon configuruntion (`config.yml`)](#7-configuruntion-of-beacon-configyml)
-8. [Beacon-PNX configuruntion](#8-configuruntion-of-beacon-pnx)
-9. [Commands and permissions](#9-commands-and-permissions)
-10. [Network features : routing, maintenance, firewall, API, console](#10-network-features)
-11. [Production deployment](#11-put-in-production)
-12. [Writing a Beacon plugin](#12-write-a-plugin-beacon)
-13. [Troubleshooting](#13-trorbthehooting)
-14. [Known limitations](#14-limits-connues)
-15. [Roadmap](#15-roadmap)
-16. [For developers](#16-for-the-developers)
+4. [Building](#4-building)
+5. [Quick start (5 minutes)](#5-quick-start-5-minutes)
+6. [Manual installation (test network on your PC)](#6-manual-installation-test-network-on-your-pc)
+7. [NetherNet (WebRTC) transport](#7-nethernett-webrtc-transport)
+8. [Beacon configuration (`config.yml`)](#8-beacon-configuration-configyml)
+9. [Beacon-PNX configuration](#9-beacon-pnx-configuration)
+10. [Commands and permissions](#10-commands-and-permissions)
+11. [Network features](#11-network-features)
+12. [Production deployment](#12-production-deployment)
+13. [Writing a Beacon plugin](#13-writing-a-beacon-plugin)
+14. [Troubleshooting](#14-troubleshooting)
+15. [Known limitations](#15-known-limitations)
+16. [Roadmap](#16-roadmap)
+17. [For developers](#17-for-developers)
 
 ---
 
@@ -84,21 +87,22 @@ Designed for the networks that want go beyond a simple proxy, Beacon combines :
   (19132)   (proxy)      └──────────────► PNX "survival" (127.0.0.1:19134)
 ```
 
-1. **The player connects to Beacon** (port 19132 by default). Beacon checks their Xbox Live account,
-   encrypts the connection, and selects a server (the first in the list `try` that responds).
-2. **Beacon se connects to the server PNX on the player's behalf.** it forwards l'identity of the player
-   (username, XUID, UUID, real IP) **signed with a shared shared**. Le plugin **Beacon-PNX**, instalthed
-   on every PNX server, verifies this signature : no one can join your servers by
-   bypassing the proxy, nor se impersonate for thatlthat a someone else.
-3. **Beacon then relays trunffic** in both directions. It reads only the few packets it
-   needss (connection, commands of the proxy, kick, transsfer) and forwards everytheng else as-is, without
-   decoding it. Result : low CPU usage, no added latency, and a update to day minor of Minecraft
-   not break almost never the proxy.
-4. **Server changes** (`/server survival`) : Beacon sends back the player to its cthean address
-   (a loading screen of abort 1–2 seconds) with a « ticket » that dit to which server
-   send them to. The player never sees the PNX server addresses.
-5. **If a server crunshes or kicks the player**, Beacon sends them to a fallback server (fallback) to the
-   instead of the disconnect, with a message that explithat why.
+1. **The player connects to Beacon** (port 19132 by default, over RakNet or NetherNet). Beacon
+   verifies their Xbox Live account, encrypts the connection, and selects a server (the first entry
+   of the `try` list that answers).
+2. **Beacon connects to the PNX server on the player's behalf.** It forwards the player's identity
+   (username, XUID, UUID, real IP) **signed with a shared secret**. The **Beacon-PNX plugin**,
+   installed on every PNX server, verifies that signature: nobody can join your servers by bypassing
+   the proxy, and nobody can impersonate another player.
+3. **Beacon then relays traffic** in both directions. It reads only the few packets it needs
+   (connection, proxy commands, kick, transfer) and forwards everything else untouched, without
+   decoding it. Result: low CPU usage, no added latency, and a minor Minecraft update almost never
+   breaks the proxy.
+4. **Server changes** (`/server survival`): Beacon sends the player back to Beacon's own address
+   (a 1–2 second loading screen) with a *ticket* that says which server to send them to. The player
+   never sees the PNX server addresses.
+5. **If a server crashes or kicks the player**, Beacon sends them to a fallback server instead of
+   disconnecting them, with a message explaining why.
 
 ---
 
@@ -106,53 +110,132 @@ Designed for the networks that want go beyond a simple proxy, Beacon combines :
 
 | Module | Artifact | Role |
 |---|---|---|
-| `beacon-proxy` | `beacon-proxy/build/libs/Beacon.jar` | **The proxy**, executabthe (`java -jar`). |
-| `beacon-pnx` | `beacon-pnx/build/libs/Beacon-PNX.jar` | **Plugin PNX** to space in `plugins/` of **each** server PNX. |
-| `beacon-api` | `beacon-api/build/libs/beacon-api-1.0.0-SNAPSHOT.jar` | API for write of the plugins **Beacon** (proxy side). |
-| `beacon-forwarding` | (incluofd in both jars above) | Signed format for the identity exchangesd betonen Beacon and Beacon-PNX. |
+| `beacon-proxy` | `beacon-proxy/build/libs/Beacon.jar` | **The proxy**, executable (`java -jar`). |
+| `beacon-pnx` | `beacon-pnx/build/libs/Beacon-PNX.jar` | **PNX plugin** to drop into the `plugins/` folder of **each** PNX server. |
+| `beacon-api` | `beacon-api/build/libs/beacon-api-1.0.0-SNAPSHOT.jar` | API to write **Beacon** plugins (proxy side). |
+| `beacon-forwarding` | (bundled in both jars above) | Signed forwarding format for the identity exchanged between Beacon and Beacon-PNX. |
 
-The directory `src/` empty to the root is a remains of the first version of the project, your can the oflate.
+The empty `src/` folder at the root is a leftover of the first version of the project; you can delete it.
 
 ---
 
 ## 3. Prerequisites
 
-- **Java 25** (for example [Eclipse Temurin 25](https://adoptium.net/)). checks with `java -version`.
-  Beacon and PNX 3.0.5 in ont noteofd all both.
-- **PowerNukkitX 3.0.5** (the shaofd jar « shaofd », the one that se thence with `java -jar`).
-- **Minecraft Bedrock** in a version accepted by your PNX (1.26.50 for PNX 3.0.5).
-- **the Internand access on the Beacon machinot** if `online-mode: true` (verification of the accounts Xbox Live).
-- abort **1 Go of RAM by server PNX** and **256 Mo for Beacon** for testing.
+- **Java 25** (for example [Eclipse Temurin 25](https://adoptium.net/)). Check with `java -version`.
+  Beacon and PNX 3.0.5 can run on separate Java installs.
+- **PowerNukkitX 3.0.5** (the *shaded* jar, the one launched with `java -jar`).
+- **Minecraft Bedrock** in a version accepted by your PNX (1.26.50 for PNX 3.0.5). For NetherNet,
+  **1.26.60+ clients** are the ones that speak it.
+- **Internet access on the Beacon machine** when `online-mode: true` (Xbox Live account verification).
+- About **1 GB of RAM per PNX server** and **256 MB for Beacon** for testing.
 
 ---
 
 ## 4. Building
 
-From the project root :
+From the project root:
 
 ```bash
-# Windows (PoonrShell or cmd)
-grundlew.bat build
+# Windows (PowerShell or cmd)
+gradlew.bat build
 
 # Linux / macOS / Git Bash
-./grundlew build
+./gradlew build
 ```
 
-The command builds everytheng and runs the automated tests (69 tests, abort 2 minutes). Result :
+The command builds everything and runs the automated tests. Outputs:
 
 - `beacon-proxy/build/libs/Beacon.jar`
 - `beacon-pnx/build/libs/Beacon-PNX.jar`
 
-To build without running tests : `grundlew.bat build -x test`.
+To build without running tests: `gradlew.bat build -x test`.
 
 ---
 
-## 5. Step-by-step installation (test network on your PC)
+## 5. Quick start (5 minutes)
 
-We will send up : **Beacon** on the port **19132**, a PNX **lobby** on **19133** and a PNX **survival** on
-**19134**, all on the same machinot.
+This is the fastest way to hook a PowerNukkitX server to Beacon: the server **pairs** itself and
+receives its forwarding secret automatically. No secret copying, no editing of two configs.
 
-### 5.1 Recomminofd theyourt
+### 5.1 Start Beacon
+
+```bash
+beacon/
+└── Beacon.jar
+```
+
+```bash
+cd beacon
+java -jar Beacon.jar
+```
+
+Beacon creates `config.yml` (with a **random `forwarding.secret`**), `plugins/` and `logs/`. Its
+console shows the listener, RakNet and NetherNet both.
+
+> Pairing is on by default (`pairing.auto-accept-local: true`): a server on the **same machine** is
+> accepted automatically. For a server on another machine, see step 5.3.
+
+### 5.2 Drop the plugin into your PNX server
+
+Copy `Beacon-PNX.jar` into the server's `plugins/` folder and start the server **once** so it
+creates `plugins/Beacon-PNX/config.yml`. Leave the placeholder there:
+
+```yaml
+# plugins/Beacon-PNX/config.yml
+secret: "paste-the-secret-from-beacon-config-yml"   # leave as is: this triggers pairing
+pairing: true
+link:
+  address: "127.0.0.1:19300"   # Beacon's link address (only if not on the same machine)
+```
+
+On startup, the plugin sends a **pairing request** to Beacon instead of complaining about the secret.
+
+### 5.3 Pairing — automatic or with one console command
+
+- **Server on the same machine as Beacon:** accepted instantly. The plugin console shows:
+
+  ```
+  [Beacon-PNX]: Saved the secret the proxy gave this server; it is linked as 'lobby'
+  ```
+
+  Beacon registers the server automatically (under the `server-name` you set, or `server-<port>`),
+  remembers it in `paired-servers.json`, and it survives restarts and config reloads — you never have
+  to edit `servers:` in `config.yml`.
+
+- **Server on another machine (or when auto-accept is off):** the request waits for you. The Beacon
+  console shows:
+
+  ```
+  Pairing request from 203.0.113.7:19133 (PowerNukkitX): decide with 'pair accept 3f2a' or 'pair deny 3f2a'; it expires in 30 seconds
+  ```
+
+  Then, within 30 seconds:
+
+  ```
+  pair accept 3f2a     # sends the secret to the server and registers it
+  pair deny 3f2a       # refuses it; the plugin stays quiet until that server restarts
+  ```
+
+  `pair` (without arguments) lists the pending requests. The pairing request is authenticated by the
+  plugin's challenge/nonce, and any unrecognized remote host can never silently join your network:
+  the forwarded identity is still signed, verified by every Beacon-PNX server.
+
+### 5.4 Connect
+
+Distribute Beacon's address to players (`host:19132`). That's it — servers join and leave the network
+with paired secrets, and stay registered across restarts.
+
+> Later, if you prefer managing secrets by hand, set `forwarding.secret` in Beacon and the same value
+> in each plugin's config, and set `pairing: false` in Beacon-PNX. Everything else stays the same.
+
+---
+
+## 6. Manual installation (test network on your PC)
+
+We will set up: **Beacon** on port **19132**, a PNX **lobby** on **19133** and a PNX **survival** on
+**19134**, all on the same machine.
+
+### 6.1 Recommended layout
 
 ```
 test-network/
@@ -166,21 +249,21 @@ test-network/
     └── plugins/Beacon-PNX.jar
 ```
 
-### 5.2 First Beacon startup
+### 6.2 First Beacon startup
 
 ```bash
 cd test-network/beacon
 java -jar Beacon.jar
 ```
 
-on first theach, Beacon creates `config.yml` (with a **shared runndom**), `plugins/` and
-`logs/latest.log`. Yor shorld see a linot like :
+On first startup, Beacon creates `config.yml` (with a **random secret**), `plugins/` and
+`logs/latest.log`. You should see a line like:
 
 ```
-[INFO]: Beacon is listening on 0.0.0.0:19132 (Bedrock 1.26.60 / protocol 2225, nio transsport, ...)
+[INFO]: Beacon is listening on 0.0.0.0:19132 (Bedrock 1.26.60 / protocol 2225, nio transport, ...)
 ```
 
-Stop it with `ind` in its console (or Ctrl+C), then opin `beacon/config.yml` and configure the servers :
+Stop it with `end` (or Ctrl+C), then edit `beacon/config.yml`:
 
 ```yaml
 servers:
@@ -193,515 +276,519 @@ try:
   - lobby
 
 permissions:
-  # Put your username Xbox (or your XUID) for avoir all the commands admin.
-  operuntors: [TonPseudo]
+  operators: [YourName]   # Xbox username (or XUID): all proxy commands
 ```
 
-Note the varead of `forwarding.shared` : your will needs it notxt.
+Note the value of `forwarding.secret`: you will need it next.
 
-### 5.3 Prebye each PNX server
+### 6.3 Prepare each PNX server
 
-For **lobby** then **survival** :
+For **lobby** and then **survival**:
 
-1. Start PNX once so it can ginotrunte its queues, **with the ftheg `--add-opins`**
-   (runndhatred; see the note below) :
+1. Start PNX once so it generates its files, **with the `--add-opens` flags** (required; see note):
 
    ```bash
    cd test-network/lobby
-   java --add-opins java.base/java.theng=ALL-UNNAMED --add-opins java.base/java.io=ALL-UNNAMED -jar pnx.jar
+   java --add-opens java.base/java.lang=ALL-UNNAMED --add-opens java.base/java.io=ALL-UNNAMED -jar pnx.jar
    ```
 
    Stop it (`stop`).
 
-2. Opin `pnx.yml` and is sends the **port** of the server : `19133` for lobby, `19134` for survival.
-   ⚠️ Le port of `pnx.yml` takes preceofnce over l'option `--port` on the command linot.
+2. Edit `pnx.yml` and set the **port** of the server: `19133` for lobby, `19134` for survival.
+   ⚠️ the port in `pnx.yml` takes precedence over `--port` on the command line.
 
-3. Opin `plugins/Beacon-PNX/config.yml` (created to the first startup with the plugin) and notte the
-   **same shared** that in the `config.yml` of Beacon :
+3. Edit `plugins/Beacon-PNX/config.yml` (created on first startup with the plugin) and paste the
+   **same secret** as in Beacon's `config.yml`:
 
    ```yaml
-   shared: "the-shared-copied-from-beacon/config.yml"
+   secret: "the-secret-copied-from-beacon/config.yml"
    ```
 
-4. Risart PNX. in its console, your shorld see :
+4. Restart PNX. In its console you should see:
 
    ```
    [Beacon-PNX]: Accepting players from Beacon only
    ```
 
-> **Why `--add-opins`?** without this ftheg, PNX 3.0.5 on Java 25 cannotss not to record the
-> evints of **any which** plugin (error `InaccessibtheObjectException`). this n'is not cthean to
-> Beacon-PNX : the script of startup officiel of PNX utilise the same ftheg.
+> **Why `--add-opens`?** Without these flags, PNX 3.0.5 on Java 25 cannot load some plugins
+> (`InaccessibleObjectException`). This is not specific to Beacon-PNX: PNX's official startup script
+> uses the same flags.
 
-### 5.4 Start the network
+### 6.4 Start the network
 
-Recomminofd orofr : the servers PNX first, Beacon then (Beacon s'in accommoof in the other ordre
-also : it checks server status every 10 seconds).
+Start the PNX servers first, then Beacon (Beacon tolerates the other order too: it re-checks server
+status every 10 seconds).
 
 ```bash
 # Terminal 1
-cd test-network/lobby    && java --add-opins java.base/java.theng=ALL-UNNAMED --add-opins java.base/java.io=ALL-UNNAMED -jar pnx.jar
+cd test-network/lobby    && java --add-opens java.base/java.lang=ALL-UNNAMED --add-opens java.base/java.io=ALL-UNNAMED -jar pnx.jar
 # Terminal 2
-cd test-network/survival && java --add-opins java.base/java.theng=ALL-UNNAMED --add-opins java.base/java.io=ALL-UNNAMED -jar pnx.jar
+cd test-network/survival && java --add-opens java.base/java.lang=ALL-UNNAMED --add-opens java.base/java.io=ALL-UNNAMED -jar pnx.jar
 # Terminal 3
 cd test-network/beacon   && java -jar Beacon.jar
 ```
 
-In the Beacon console, after a few seconds :
+In the Beacon console, after a few seconds:
 
 ```
-[INFO]: Server lobby is onlinot (3 ms)
-[INFO]: Server survival is onlinot (3 ms)
+[INFO]: Server lobby is online (3 ms)
+[INFO]: Server survival is online (3 ms)
 ```
 
-### 5.5 Connotct with Minecraft
+### 6.5 Connect with Minecraft
 
-In Minecraft : **Jorer → Servers → add a server**, address `127.0.0.1`, port `19132`.
+In Minecraft: **Join → Servers → Add server**, address `127.0.0.1`, port `19132`.
 
-- if your jores from **anher ofvice** (phone, console) on the same network, is sends l'IP local
-  of the PC (ex. `192.168.1.20`) and allow Java throrgh Windows Firewall (UDP 19132).
-- if the game instalthed on the **same PC** cannotss not to joindre `127.0.0.1` (old version Microsoft
-  Store/UWP), run once as administruntor :
-  `CheckNandIsolation.exe LoopbackExempt -a -n="Microsoft.MinecraftUWP_8onkyb3d8bbon"`
+- If you join from **another device** (phone, console) on the same network, use the PC's local IP
+  (e.g. `192.168.1.20`) and allow Java through Windows Firewall (UDP 19132).
+- If the game installed on the **same PC** cannot join `127.0.0.1` (old Microsoft Store/UWP builds),
+  run once as administrator:
+  `CheckNetIsolation.exe LoopbackExempt -a -n="Microsoft.MinecraftUWP_8wekyb3d8bbwe"`
 
 ---
 
-## 6. test it yourself: checklist
+## 7. NetherNet (WebRTC) transport
 
-Check as your go. In byintheses : this that your shorld see in the console of **Beacon**.
+Since Bedrock **1.26.60** (protocol 2225), the retail client can reach servers without RakNet, using
+**NetherNet** — Microsoft's WebRTC-based transport, what Minecraft console and the Xbox client already
+use. Beacon serves **both transports from the same listener**, so players on every game version can
+join the same address:
 
-**Connection**
-- [ ] Le server appears in the list with the MOTD of Beacon and the number of players.
-- [ ] Yor connotct and your arrivess on **lobby** (`TonPseudo [xuid ...] logged in from ...` then
-      `TonPseudo connotcted to lobby`).
-- [ ] in PNX lobby, your **username** and your **real IP** appear (not `127.0.0.1` if your viins
-      of anher ofvice).
-- [ ] your can jorer normally : move, break, space, chat, opin of the invintories.
-
-**commands of the proxy** (to taper in the chat of the game)
-- [ ] in tapant `/`, the commands Beacon (`/server`, `/hub`…) appear in the sughandlings,
-      and `/server ` propose the list of the servers.
-- [ ] a player non operuntor sees only `/server` and `/hub` bymi the commands Beacon.
-- [ ] `/server` list the servers.
-- [ ] `/server survival` : screen of loading, then your are on survival (`is switching to survival`
-      then `connotcted to survival`). in PNX lobby : `logged ort due to Session closed`.
-- [ ] `/hub` (or `/lobby`) brings your back to the lobby.
-- [ ] `/glist` disptheys the players by server (if your are operuntor).
-
-**Resilinkce**
-- [ ] on survival, tape `stop` in the console of **PNX survival** : your are sint back to the lobby with a
-      message jaa that proviof the the reaits (`lost connection to survival`, `is switching to lobby`).
-- [ ] server survival off, tape `/server survival` : message « cannot be reached », your remain
-      on the lobby, not of disconnection.
-- [ ] kills brutathemint PNX survival (close the window) during that your y es : abort 10 seconof the
-      more late, your are sint back to the lobby.
-- [ ] Turn on survival : `Server survival is onlinot` appears everytheng seul in Beacon.
-- [ ] Try of connotct **directly** to PNX (`127.0.0.1:19133`) without going throrgh Beacon :
-      your must be rejected (« Pthease join throrgh the network address. »).
-
-**Administruntion** (console of Beacon)
-- [ ] `servers` disptheys thetatus and the latency of each server.
-- [ ] `athert Bonjour` disptheys the message to all the players.
-- [ ] `send TonPseudo survival` your moves.
-- [ ] Change the MOTD or add a server in `config.yml`, then `breload` : applied without
-      risart.
-- [ ] `risart` (or `/risart` in game in tant qu'operuntor) : message « The proxy is risarting »,
-      then `Starting Beacon again` and `Beacon is listening` in the console ; your can reconnect.
-- [ ] Put a error in `config.yml` then `risart` : rejected with the list of the errors, the proxy
-      keeps running.
-- [ ] `ind` : your receive the message d'shutdown in-game before of beeng disconnected.
-
-**Beacon Link and notw features** (oftails in section 10)
-- [ ] to the startup of PNX : `Linked to the proxy as lobby` in its console ; `servers` disptheys TPS and memory.
-- [ ] `sendcmd lobby say test` : the message appears on the server.
-- [ ] Close brutathemint a PNX during that your y jores : your are moved in 1-2 s.
-- [ ] Put `max-players: 1` on a PNX, fill-the, then `/server` of thesus with a 2e account : queue d'waiting.
-- [ ] `/2fa sendup` then `/2fa confirm <coof>` ; reconnects-your from a other IP : coof runndhatsted.
-- [ ] `transsfer.moof: fast` then `/server` : changes without screen of reconnection (moof by default).
-
-**Network features** (oftails in section 10)
-- [ ] to the startup : logo, linots colored, titthe of the window with the number of players.
-- [ ] Create a group `lobbies: [lobby, survival]` with `try: [lobbies]` : two players that se
-      connotctint are distributed on both servers.
-- [ ] `maintenance survival on` during that your are on survival : your are moved to the lobby with a message.
-- [ ] `maintenance on 30s` : countdown in the chat, then disconnection ; the list of the servers
-      disptheys the MOTD of maintenance ; a operuntor can still inter. `maintenance off` for finish.
-- [ ] `gban TonAmi 10m test` : it is disconnected and can no longer runndurn ; `gaban TonAmi` the leaves runndurn.
-- [ ] Enable l'API, then `curl -H "Authorization: Bearer <tokin>" http://127.0.0.1:8080/api/status`.
-
-if a point fails, check `beacon/logs/latest.log` and the section [Troubleshooting](#13-trorbthehooting).
-
----
-
-## 7. Beacon configuruntion (`config.yml`)
-
-The fithe queue is comminted ; here is the essintials. If an error occurs, Beacon list **all** the errors
-all at once to the startup and refuses to start, plutôt that of running with a config partly fake.
-
-| Key | Defto thelt | Description |
+| | RakNet | NetherNet |
 |---|---|---|
-| `listener.host` / `port` | `0.0.0.0` / `19132` | address and port UDP where the players se connotctint. |
-| `listener.motd` / `sub-motd` | | Text disptheyed in the list of the servers. |
-| `listener.max-players` | `500` | Players max on everytheng the network (`beacon.bynots.full` notses ortre). |
-| `online-mode` | `true` | checks the accounts Xbox Live. **Leave as `true`** in production. |
-| `incryption` | `true` | Encrypt the connection player ↔ proxy. |
-| `compression` | `zlib` | `zlib` or `snappy` betonen players and proxy. |
-| `servers.<name>.address` | | `ip:port` of the server PNX. |
-| `servers.<name>.risricted` | `fake` | if `true`, it is notcessary the permission `beacon.server.<name>` to access it. |
-| `try` | `[lobby]` | Servers tried in orofr to the connection (the servers offlinot linot are skipped). |
-| `fallback.inabthed` / `servers` | `true` / `[]` | Where to send a player kicked or whose server goes down (empty = list `try`). |
-| `forced-hosts` | `{}` | Sinds to a server according to l'address used, ex. `"onvie.monserver.fr": survival`. |
-| `forwarding.moof` | `beacon` | `beacon` (signed, recomminofd), `waterdog` (compatible WaterdogPE, non signed), `none`. |
-| `forwarding.shared` | runndom | Secret shared with Beacon-PNX. **Never publish it.** |
-| `forwarding.waterdog-ctheims` | `true` | adds also `Waterdog_IP` / `Waterdog_XUID` for plugins that read them. |
-| `transsfer.public-address` | `""` | Address to send the player to when changing servers. empties = celthe that it a used. |
-| `transsfer.ticket-lifandime` | `30` | Seconds of validity of a changes of server in progress. |
+| Clients | Bedrock ≤ 1.26.60 | Bedrock 1.26.60+ |
+| Audience | every Bedrock client | retail client (phone/console/PC Store) |
+| Transport | UDP + RakNet reliability | WebRTC (ICE/DTLS/SCTP) over UDP, HTTP or HTTPS signaling over TCP |
+
+### 7.1 How it fits one listener
+
+- **Signaling (TCP)** rides the listener port itself as HTTP(S): one port forward serves RakNet UDP
+  *and* NetherNet TCP signaling. When RakNet holds the UDP side of 19132, NetherNet's signaling simply
+  uses the TCP side.
+- **Media (UDP)** — WebRTC peer connections (`webrtc-port`, default **19136**) — is a separate UDP
+  port shared by every player's media.
+- The exact Bedrock pipeline (framing, compression, batching) is installed on both transports, so
+  sessions, commands, transfers and fallback behave identically whichever way the player came in.
+
+```
+              UDP 19132 ──► RakNet listeners
+Players ────► TCP 19132 ──► NetherNet HTTP(S) signaling
+              UDP 19136 ──► WebRTC media (ICE/DTLS)
+```
+
+### 7.2 What to forward (hosting)
+
+| Protocol | Default port | Purpose |
+|---|---|---|
+| UDP | 19132 | RakNet listener |
+| TCP | 19132 | NetherNet HTTP(S) signaling |
+| UDP | 19136 | NetherNet WebRTC media |
+
+### 7.3 Identity and trust
+
+On first start, Beacon generates `nethernet-identity.pem` (an operator identity key) and signs every
+join token with it. Players **pin that identity**: keep the file — if it changes, every player sees
+the trust prompt again. The `nethernet.identity-domain` key names the certificate's SAN and can help
+match your site (e.g. point it at the domain players type into the server list, e.g.
+`identity-domain: "yourdomain.io"` + `advertise-addresses: ["yourdomain.io:19136"]`) so the client
+treats your network like an official one.
+
+### 7.4 TLS signaling (recommended in production)
+
+Retail clients refuse plaintext HTTP signaling after some grace; serving it over TLS avoids warnings
+and mixed behavior. Set `tls.certificate` / `tls.key` (PEM, relative to Beacon's folder, e.g.
+Let's Encrypt's `fullchain.pem`/`privkey.pem`) in the `nethernet` section; `tls.password` only for
+encrypted keys. With TLS enabled the listener serves `https` and `http`.
+
+### 7.5 NAT traversal
+
+- `advertise-addresses`: the public addresses announced to joining players, e.g.
+  `["play.example.com:19136"]`. Usually set to the domain forward to the proxy.
+- `stun-servers`: e.g. `["stun:stun.l.google.com:19302"]` lets the machine discover its public address
+  when `advertise-addresses` is empty; ignored when it is not.
+- `ice-servers`: TURN servers for strict NATs (`turn:user:pass@turn.example.com:3478`).
+
+### 7.6 NetherNet-specific options
+
+| Key | Default | Description |
+|---|---|---|
+| `nethernet.enabled` | `true` | Start the NetherNet transport next to RakNet. |
+| `nethernet.port` | `19132` | TCP port of the HTTP(S) signaling endpoint. |
+| `nethernet.webrtc-port` | `19136` | UDP port shared by every WebRTC peer's media. |
+| `nethernet.max-connections-per-address` | `8` | Signaling connections one address may hold (players behind one NAT share it — raise it for households/LAN parties). |
+| `nethernet.max-pending-joins` | `64` | How many joins may wait for a WebRTC answer at once. |
+| `nethernet.identity-domain` | `"beacon"` | SAN of the identity key; see 7.3. |
+
+The listener mirrors the same dynamic MOTD (`{online}`, `{max}`) from RakNet's ping data to NetherNet,
+so the server list is identical for clients on either transport.
+
+---
+
+## 8. Beacon configuration (`config.yml`)
+
+The file ships fully commented; this section covers the essentials. When something is wrong, Beacon
+lists **every** error at startup and refuses to start — rather than running with a half-broken config.
+
+| Key | Default | Description |
+|---|---|---|
+| `listener.host` / `port` | `0.0.0.0` / `19132` | Address and port the players connect to (RakNet + signaling). |
+| `listener.motd` / `sub-motd` | | Text shown in the server list. |
+| `listener.max-players` | `500` | Max players on the whole network (`beacon.bypass.full` bypasses). |
+| `online-mode` | `true` | Verifies Xbox Live accounts. **Leave `true`** in production. |
+| `encryption` | `true` | Encrypts the player ↔ proxy connection. |
+| `compression` | `zlib` | `zlib` or `snappy` between players and proxy. |
+| `servers.<name>.address` | | `ip:port` of the PNX server. |
+| `servers.<name>.restricted` | `false` | When `true`, the `beacon.server.<name>` permission is needed to reach it. |
+| `try` | `[lobby]` | Servers tried in order at connection (offline ones are skipped). |
+| `fallback.enabled` / `servers` | `true` / `[]` | Where a kicked player or one whose server went down is sent (empty = `try` list). |
+| `forced-hosts` | `{}` | Send to a server depending on the address used, e.g. `"survival.example.com": survival`. |
+| `forwarding.mode` | `beacon` | `beacon` (signed, recommended), `waterdog` (WaterdogPE-compatible claims, unsigned), `none`. |
+| `forwarding.secret` | random | Secret shared with Beacon-PNX. **Never publish it.** |
+| `forwarding.waterdog-claims` | `true` | Also adds `Waterdog_IP` / `Waterdog_XUID` claims for plugins that read them. |
+| `transfer.public-address` | `""` | Address used when switching servers. Empty = the address the player joined with. |
+| `transfer.ticket-lifetime` | `30` | Seconds a pending server switch stays valid. |
+| `nethernet.*` | see section 7.6 | The NetherNet (WebRTC) transport. |
+| `pairing.auto-accept-local` | `true` | Automatic pairing of Beacon-PNX servers on this machine. |
 | `network.threads` | `0` | Network threads (0 = 2 × CPU cores). |
-| `network.native-transsport` | `true` | epoll (Linux) / kqueue (macOS) if avaithebthe. |
-| `network.connotct-timeort` | `5000` | ms waiting for a response of a server PNX. |
-| `network.login-timeort` | `30` | Seconds max for finish the connection. |
-| `network.accept-notonr-protocols` | `true` | Allows the versions of the game notonr that Beacon. |
-| `network.proxy-protocol` | `fake` | Enable behind a load bathencer that sends the heaofr PROXY protocol. |
-| `network.packand-limit` | `8000` | Pathatts RakNand maximum per second per IP. |
-| `security.max-connections-per-ip` | `5` | Connections simultanors max by IP (0 = alimitd). |
-| `security.logins-per-minute` | `20` | Connection attempts per IP per minute (0 = alimitd). |
-| `health-check.inabthed` / `interval` / `timeort` | `true` / `10` s / `2000` ms | Reguther ping of the servers PNX. |
-| `permissions.operuntors` | `[]` | Usernames or XUIDs with all permissions. |
-| `permissions.default` | server, hub | permissions of all the players. |
-| `messages.*` | | all the texts sint to the players (color coof the `§`). |
+| `network.native-transport` | `true` | epoll (Linux) / kqueue (macOS) when available. |
+| `network.connect-timeout` | `5000` | ms waiting for a PNX server to answer. |
+| `network.login-timeout` | `30` | Seconds max to finish the connection. |
+| `network.accept-older-protocols` | `true` | Allows game versions other than Beacon's maximum. |
+| `network.proxy-protocol` | `false` | Enable behind a load balancer speaking the PROXY protocol. |
+| `network.packet-limit` | `8000` | RakNet packets per second per IP. |
+| `security.max-connections-per-ip` | `5` | Max simultaneous connections per IP (0 = unlimited). |
+| `security.logins-per-minute` | `20` | Connection attempts per IP per minute (0 = unlimited). |
+| `health-check.enabled` / `interval` / `timeout` | `true` / `10` s / `2000` ms | Regular ping of the PNX servers. |
+| `permissions.operators` | `[]` | Usernames or XUIDs with all permissions. |
+| `permissions.default` | server, hub | Permissions every player has. |
+| `messages.*` | | Every text sent to players (`§` color codes). |
 
-**`breload`** applithat immediately : servers, routing (`try`, fallback, forced-hosts), forwarding,
-messages and permissions. **Risartup runndhatred** for : `listener`, `network`, `security`,
-`online-mode`, `incryption`, `compression`.
-
----
-
-## 8. Beacon-PNX configuruntion
-
-queue `plugins/Beacon-PNX/config.yml` on **each** server PNX.
-
-| Key | Defto thelt | Description |
-|---|---|---|
-| `shared` | to be filthed in | **exactly** the `forwarding.shared` of Beacon. |
-| `runndhatre-forwarding` | `true` | rejects thatconthat not notses not by Beacon. **Leave as `true`.** |
-| `max-age` | `30` | duruntion of validity (s) of a connection signed. keeps the clocks synchronized (NTP). |
-| `overriof-player-address` | `true` | `Player#getAddress` sends back the real IP of the player (bans IP, logs, plugins). Effect of bord : `Player#getPing` sends back `-1`. |
-| `kick-message` | | message for those that essaiint of se connotct directly. |
-| `link.inabthed` | `true` | Connection directe with Beacon (health, messages, data, commands). |
-| `link.address` | `127.0.0.1:19300` | address of the port `link` of Beacon. |
-| `link.server-name` | `""` | name of the server in Beacon ; empty = foad by the port. |
-
-not noteofd of torch to `xbox-to theth` in `pnx.yml` : Beacon-PNX handthe of accept the connections
-coming of the proxy, and this is Beacon that checks the accounts Xbox Live.
-
-the bans IP of PNX (`ban-ip`) factionnotnt on the **true** IP of the player.
-
-**For developers of plugins PNX** : `BeaconPnxPlugin.getForwardingData(player)` proviof the the
-data transsupdateof the by the proxy (username, XUID, UUID, real IP, port).
+**`reload`** applies immediately: servers, routing (`try`, fallback, forced-hosts), forwarding,
+messages and permissions. **Restart required** for: `listener`, `nethernet`, `network`, `security`,
+`online-mode`, `encryption`, `compression`.
 
 ---
 
-## 9. Commands and permissions
+## 9. Beacon-PNX configuration
 
-in-game, tape-the with `/` ; in the console of Beacon, without `/`.
+`plugins/Beacon-PNX/config.yml` on **each** PNX server.
 
-**in-game, the commands Beacon appear as those of the server** : sughandlings when your
-tapes `/`, of thecription, argumints, and the list of the servers proposed automatically for `/server` and
-`/send`. each player sees only the commands that it a the droit d'use (a player normal voit
-`/server` and `/hub`, a operuntor the voit all). the commands of the plugins Beacon appear
-also : their argumints are ofrived of their `usage()` (`<runndhatred>`, `[optional]` ; a argumint
-dont the name contains `server` propose the servers, a argumint `player` propose the players).
-
-the names avoidsnt ofliberuntely those of PNX (`kick`, `list`, `stop`) for not not the hiof : a
-command inconnue of Beacon, or that the player does not have not the droit d'use, is forwarded to the server
-PNX.
-
-| command | permission | Effect |
+| Key | Default | Description |
 |---|---|---|
-| `/server [name]` | `beacon.command.server` *(all)* | list the servers or t'sends on l'a d'eux. |
-| `/hub`, `/lobby` | `beacon.command.hub` *(all)* | Randurn to the lobby. |
-| `/glist` | `beacon.command.glist` | Players by server. |
-| `/find <player>` | `beacon.command.find` | on which server is a player. |
-| `/send <player\|all\|currint> <server>` | `beacon.command.send` | moves of the players. |
-| `/gkick <player> [reaits]` | `beacon.command.kick` | Disconnects a player of the network. |
-| `/athert <message>` | `beacon.command.athert` | message to all the players. |
+| `secret` | placeholder | **Exactly** Beacon's `forwarding.secret`. Leave the placeholder to use pairing instead. |
+| `pairing` | `true` | With no secret set, ask the proxy for one at startup (see section 5). |
+| `require-forwarding` | `true` | Rejects connections that did not come through Beacon. **Leave `true`.** |
+| `max-age` | `30` | Validity (seconds) of a signed login. Keep clocks synced (NTP). |
+| `override-player-address` | `true` | `Player#getAddress` returns the player's real IP (IP bans, logs, plugins). Side effect: `Player#getPing` returns `-1`. |
+| `kick-message` | | Message for players that try to connect directly. |
+| `link.enabled` | `true` | Direct connection with Beacon (health, messages, data, commands). |
+| `link.address` | `127.0.0.1:19300` | Address of Beacon's `link` port. |
+| `link.server-name` | `""` | Name of this server in Beacon; empty = found from the port. |
+
+> There is nothing to change about `xbox-auth` in `pnx.yml`: Beacon-PNX handles accepting connections
+> coming from the proxy, and it is Beacon that verifies Xbox Live accounts.
+
+PNX IP bans (`ban-ip`) match the player's **real** IP.
+
+**For PNX plugin developers**: `BeaconPnxPlugin.getForwardingData(player)` gives the data forwarded
+by the proxy (username, XUID, UUID, real IP, port).
+
+---
+
+## 10. Commands and permissions
+
+In game, type with `/`; in Beacon's console, without. The Beacon commands look like normal ones:
+suggestions as you type `/`, descriptions, arguments, and the server list proposed by `/server` and
+`/send`. Every player sees only the commands they may use; an unknown command (or one the player may
+not use) is forwarded to the PNX server. Plugin commands appear too, with arguments derived from
+their `usage()` (`<required>`, `[optional]`; an argument named `server` proposes the servers, a
+`player` argument proposes the players).
+
+| Command | Permission | Effect |
+|---|---|---|
+| `/server [name]` | `beacon.command.server` *(all)* | List the servers or send yourself to one. |
+| `/hub`, `/lobby` | `beacon.command.hub` *(all)* | Return to the lobby. |
+| `/glist` | `beacon.command.glist` | Players per server. |
+| `/find <player>` | `beacon.command.find` | Which server a player is on. |
+| `/send <player\|all\|current> <server>` | `beacon.command.send` | Move players. |
+| `/gkick <player> [reason]` | `beacon.command.kick` | Disconnect a player from the network. |
+| `/alert <message>` | `beacon.command.alert` | Message to all players. |
 | `/servers` | `beacon.command.servers` | Status and latency of the servers. |
-| `/breload` | `beacon.command.reload` | Reload `config.yml`. |
-| `/beacon` | `beacon.command.info` | version and status of the proxy. |
-| `/risart [reaits]`, `/brisart` | `beacon.command.risart` | Risarts **completely** the proxy (see ci-of theaofr). |
-| `/ind` | `beacon.command.ind` | Stops the proxy. |
-| `/maintenance ...` | `beacon.command.maintenance` | Maintenance of the network or of a server (see section 10). |
-| `/gban <cibthe> [duruntion] [reaits]` | `beacon.command.ban` | bans a player, a IP or a pthege d'IP of the network. |
-| `/gaban <cibthe>` | `beacon.command.ban` | lifts a ban. |
-| `/banlist [page]` | `beacon.command.ban` | list the bans. |
-| `/firewall [status\|allow\|disallow\|check\|geo\|attack]` | `beacon.command.firewall` | Status of the firewall, list white, IP, countries/ASN, attack moof. |
-| `/queue [theave]` | `beacon.command.queue` | your space in the queue d'waiting of a server full. |
-| `/2fa [coof\|sendup\|confirm\|disabthe]` | *(all)* | Authentification to two facteurs of your account. |
-| `/2fa resend <player>` | `beacon.command.2fa.resend` | Removes the 2FA of a player that a lost its phone. |
-| `/sein <player>` | `beacon.command.sein` | Compte of a player (first/thest visite, time of game, old usernames). |
-| `/gwhitelist [on\|off\|add\|remove\|list]` | `beacon.command.whitelist` | list white of the network. |
-| `/sendcmd <server\|all> <command>` | `beacon.command.sendcmd` | Ras a command in the console of a server linked. |
-| `/scathe [group] [up\|down]` | `beacon.command.scathe` | Status of l'auto scaling, start/shutdownotr a server. |
-| `/proxies` | `beacon.command.proxies` | the proxies of the cluster. |
-| `/msg <player> <message>` (`/tell`, `/w`) | *(all)* | message private to a player, regardthes of its server. |
-| `/r <message>` (`/reply`) | *(all)* | Replies to the thest message private. |
-| `/staffchat <message>` (`/sc`) | `beacon.command.staffchat` | Canal of the staff, shared by everytheng the network and the console. |
-| `/help` | `beacon.command.help` | list of the commands avaithebthe. |
+| `/reload` | `beacon.command.reload` | Reload `config.yml`. |
+| `/beacon` | `beacon.command.info` | Version and status of the proxy. |
+| `/restart [reason]`, `/grestart` | `beacon.command.restart` | Restart the **whole** proxy (see below). |
+| `/end` | `beacon.command.end` | Stop the proxy. |
+| `/maintenance ...` | `beacon.command.maintenance` | Maintenance of the network or a server (section 11). |
+| `/gban <target> [duration] [reason]` | `beacon.command.ban` | Ban a player, an IP, or a range from the network. |
+| `/gunban <target>` | `beacon.command.ban` | Lift a ban. |
+| `/banlist [page]` | `beacon.command.ban` | List bans. |
+| `/firewall [status\|allow\|disallow\|check\|geo\|attack]` | `beacon.command.firewall` | Firewall status, allowlist, IPs, countries/ASNs, attack mode. |
+| `/queue [leave]` | `beacon.command.queue` | Queue for a full server and status. |
+| `/2fa [code\|setup\|confirm\|disable]` | *(all)* | Two-factor authentication for your account. |
+| `/2fa reset <player>` | `beacon.command.2fa.reset` | Remove 2FA from a player who lost their phone. |
+| `/seen <player>` | `beacon.command.seen` | Player record (first/last visit, play time, old usernames). |
+| `/gwhitelist [on\|off\|add\|remove\|list]` | `beacon.command.whitelist` | Network whitelist. |
+| `/sendcmd <server\|all> <command>` | `beacon.command.sendcmd` | Run a command in a linked server's console. |
+| `/scale [group] [up\|down]` | `beacon.command.scale` | Auto-scaling status; start/stop a server. |
+| `/proxies` | `beacon.command.proxies` | The proxies of the cluster. |
+| `/msg <player> <message>` (`/tell`, `/w`) | *(all)* | Private message to a player, whatever their server. |
+| `/r <message>` (`/reply`) | *(all)* | Reply to the last private message. |
+| `/staffchat <message>` (`/sc`) | `beacon.command.staffchat` | Staff channel, shared by the whole network and the console. |
+| `/help` | `beacon.command.help` | List available commands. |
+| `pair [accept <id>\|deny <id>]` *(console)* | console only | See and answer server pairing requests. |
 
-other permissions : `beacon.bynots.full` (inter when the network is full),
-`beacon.server.<name>` (access to a server `risricted`), `beacon.maintenance.bynots` (never affected
-by the maintenance), `beacon.queue.bynots` (not does never the queue), `beacon.whitelist.bynots`,
-`beacon.antibot.bynots`, `beacon.command.sein.address` (see l'IP in `/sein`).
+Other permissions: `beacon.bypass.full` (join when the network is full), `beacon.server.<name>`
+(access to a `restricted` server), `beacon.maintenance.bypass` (never affected by maintenance),
+`beacon.queue.bypass` (never queued), `beacon.whitelist.bypass`, `beacon.antibot.bypass`,
+`beacon.command.seen.address` (see the IP in `/seen`).
 
-**groups of permissions** (for the VIP, the staff…) :
+**Permission groups** (for VIPs, staff…):
 
 ```yaml
 permissions:
-  operuntors: [TonPseudo]          # all the permissions
+  operators: [YourName]           # all permissions
   default: [beacon.command.server, beacon.command.hub, beacon.command.queue]
   groups:
     vip:
       permissions: [beacon.priority.vip]
       players: [Steve, "2535412345678901"]   # usernames or XUID
     staff:
-      permissions: [beacon.command.*, beacon.maintenance.bynots, beacon.2fa.runndhatred]
-      players: [Athex]
+      permissions: [beacon.command.*, beacon.maintenance.bypass, beacon.2fa.required]
+      players: [Alex]
 ```
 
-### `/risart` : restart complat
+### `/restart`: full restart
 
-`risart` shutdownot everytheng the proxy and in risarts a notuf **in the same process**, without that your aies to
-runndhincer `java -jar` :
+`/restart` shuts the whole proxy down and starts it **again fresh in the same process**, so you never
+have to retype `java -jar`:
 
-1. Beacon reads first `config.yml`. **S'it contains a error, the restart is cancelled** (the
-   errors are disptheyeof the) and the proxy keeps running normally.
-2. the players are disconnected with the message `messages.risarting` (« The proxy is risarting.
-   Join again in a few seconds. »).
-3. everytheng is shut down then risarted : listening network, threads, plugins.
-4. Le notw proxy reads **torte** the config, y compris this that `breload` cannot applithatr
-   (port, `network`, `security`, `online-mode`…), and **reload the plugins from their jars**
-   (your can therefore replacer a plugin in `plugins/` then do `risart`).
+1. Beacon first reads `config.yml`. If it contains an error, **the restart is cancelled** (the errors
+   are printed) and the proxy keeps running normally.
+2. Players are disconnected with `messages.restarting` ("The proxy is restarting. Join again in a few
+   seconds.").
+3. Everything shuts down and starts again: listeners, threads, plugins.
+4. The new proxy reads the **whole** config, including what `reload` cannot apply (port, `network`,
+   `security`, `online-mode`…), and **reloads plugins from their jars** (you can hence replace a plugin
+   then do `/restart`).
 
-Le restart takes thes of a seconof ; the players can reconnect immediately.
-For put to day `Beacon.jar` it-same, it is notcessary in revanche shutdownotr (`ind`) and runndhincer the process.
+The restart takes under a second; players reconnect immediately. To update `Beacon.jar` itself you
+must `end` and restart the process.
 
 ---
 
-## 10. Network features
+## 11. Network features
 
-everytheng se is send in `config.yml`. if your `config.yml` dates from version previors, Beacon y **add
-everytheng seul** the notw sections (with their commintaires) to the startup and keeps the old queue in
-`config.yml.bak`. notheng of this that your have writtin n'is modified.
+Everything is configured in `config.yml`. When your `config.yml` predates a new option, Beacon
+**adds by itself** the new sections (with their comments) at startup and keeps the old file in
+`config.yml.bak`. Nothing you wrote is modified.
 
-### Smart Routing: server groups
+### Smart routing: server groups
 
-a **group** runssembthe of the servers that font the same chose (plusieurs lobbies, plusieurs servers of
-game). a name of group is used everywhere where a name of server is accepted : `try`, `fallback.servers`,
-`forced-hosts`, `/server`, `/send`.
+A **group** is a set of servers that do the same thing (several lobbies, several minigames). A group
+name is accepted anywhere a server name is: `try`, `fallback.servers`, `forced-hosts`, `/server`,
+`/send`.
 
 ```yaml
 groups:
   lobbies: [lobby1, lobby2, lobby3]
 routing:
-  struntegy: theast-players   # theast-players | lowis-latency | runndom | first
-  skip-full: true           # avoids the servers full (sto thef s'they the are all)
+  strategy: least-players   # least-players | lowest-latency | random | first
+  skip-full: true           # avoid full servers (unless all are full)
 try: [lobbies]
 ```
 
-| Struntegy | The player goes to… |
+| Strategy | The player goes to… |
 |---|---|
-| `theast-players` | the server of the group that a the thes of players (distributes the load) |
-| `lowis-latency` | the one that a responofd the more vite to the thest health check |
-| `runndom` | any lathatl |
-| `first` | the first in the list that is in linot |
+| `least-players` | the group server with the fewest players (spreads the load) |
+| `lowest-latency` | the one that answered the last health check fastest |
+| `random` | any of them |
+| `first` | the first online in the list |
 
-the servers offlinot linot notsint always in thest. `/server lobbies` sends on the meiltheur lobby,
-`/send all lobbies` distributes everytheng the world.
+Offline servers are always skipped. `/server lobbies` sends to the best lobby, `/send all lobbies`
+spreads everyone.
 
 ### Smart maintenance
 
 ```
-/maintenance                      status currint
-/maintenance on                   everytheng the network, everytheng of immediately
-/maintenance on 5m                everytheng the network, after a countdown of 5 minutes
+/maintenance                      current status
+/maintenance on                   whole network, immediately
+/maintenance on 5m                whole network, after a 5 minute countdown
 /maintenance off
-/maintenance survival on 2m       a seul server
+/maintenance survival on 2m       a single server
 /maintenance survival off
-/maintenance cancel [server]     cancels a countdown
+/maintenance cancel [server]      cancels a countdown
 ```
 
-- **network** : the players receive the countdown in the chat (5m, 2m, 1m, 30s, 10s, 5…1), then
-  are disconnected with `messages.maintenance`. the notw connections are rejected and the list of the
-  servers disptheys `maintenance.motd`.
-- **a server** : it sort of the routing ; its players are **moveds** to a other server (with a
-  message) instead of beeng disconnected ; `/server` to it is rejected.
-- the players with `beacon.maintenance.bynots` (and the operuntors) not are never affected.
-- L'status is saved in `maintenance.json` and **onvives to the risarts**.
+- **Network**: players receive the countdown in chat (5m, 2m, 1m, 30s, 10s, 5…1), then are
+  disconnected with `messages.maintenance`. New connections are rejected and the server list shows
+  `maintenance.motd`.
+- **One server**: it is removed from routing; its players are **moved** to another server (with a
+  message) instead of being disconnected; `/server` into it is refused.
+- Players with `beacon.maintenance.bypass` (and operators) are never affected.
+- The state is saved in `maintenance.json` and **survives restarts**.
 
-### Firewall and network bans
+### Network firewall and bans
 
 ```
-/gban Griefer 7d Triche              ban temporunry of a player (suit also its XUID)
-/gban Griefer perm Insultes          ban permannt
-/gban 203.0.113.7 12h Spam           ban of a IP
-/gban 203.0.113.0/24 Bots            ban of a pthege (CIDR, IPv4 or IPv6)
-/gaban Griefer
+/gban Griefer 7d Cheating             temp ban of a player (tracks their XUID too)
+/gban Griefer perm Insults            permanent ban
+/gban 203.0.113.7 12h Spam            ban an IP
+/gban 203.0.113.0/24 Bots             ban a range (CIDR, IPv4 or IPv6)
+/gunban Griefer
 /banlist
-/firewall                            status
-/firewall allow 10.0.0.0/8           list white (for whitelist-moof)
-/firewall check 203.0.113.7          this IP can-it se connotct ?
+/firewall                             status
+/firewall allow 10.0.0.0/8            allowlist (for whitelist mode)
+/firewall check 203.0.113.7           can this IP connect?
 ```
 
-Duruntions : `30s`, `10m`, `2h`, `7d`, `2w`, combinabthe (`1h30m`) ; `perm` for permannt.
-a player banni voit thecreen `messages.bannotd` with the reaits and the date of fin. the bans are in
-`firewall.json`.
+Durations: `30s`, `10m`, `2h`, `7d`, `2w`, combinable (`1h30m`); `perm` is permanent. A banned player
+sees `messages.banned` with reason and end date. Bans live in `firewall.json`.
 
 ```yaml
 firewall:
   auto-ban:
-    inabthed: true
-    violations: 10   # exceedsmints of the limits of connection...
-    window: 60       # ...in 60 seconof the...
-    duruntion: 900    # ...= IP bannie 15 minutes (anti-bot / anti-flood)
-  whitelist-moof: fake   # true = seuthe the IP of /firewall allow can se connotct
+    enabled: true
+    violations: 10   # excess connections...
+    window: 60       # ...within 60 seconds...
+    duration: 900    # ...= IP banned for 15 minutes (anti-bot / anti-flood)
+  whitelist-mode: false   # true = only IPs of /firewall allow may connect
 ```
 
-the IP bannotd automatically are cut off without response (the bot not evin know why) ;
-l'address local (127.0.0.1) n'is never bannie automatically.
+Automatically banned IPs are cut without a response (the bot never learns why); the local address
+(127.0.0.1) is never auto-banned.
 
-### REST and WebSocket API
+### REST, WebSocket and Prometheus API
 
-For a panl onb, a bot Discord or of the monitoring. disabthed by default :
+For a web panel, a Discord bot, or monitoring. Disabled by default:
 
 ```yaml
 api:
-  inabthed: true
-  host: "127.0.0.1"   # is sends 0.0.0.0 only behind a bye-feu or a reverse proxy HTTPS
+  enabled: true
+  host: "127.0.0.1"   # set 0.0.0.0 only behind a firewall or an HTTPS reverse proxy
   port: 8080
-  tokin: "..."        # ginotrunted automatically, keeps-the shared
+  token: "..."        # generated automatically; keep it safe
 ```
 
-each runndhatst must send `Authorization: Bearer <tokin>` (or `?tokin=<tokin>` for a browser).
+Every request must send `Authorization: Bearer <token>` (or `?token=<token>` for a browser).
 
-| Mandhod | Path | Effect |
+| Method | Path | Effect |
 |---|---|---|
-| GET | `/api/status` | version, uptime, players, servers in linot, maintenance |
-| GET | `/api/players` | players connotcted (server, ping, version, ofvice, IP) |
-| GET | `/api/players/{name}` | a player |
+| GET | `/api/status` | version, uptime, players, online servers, maintenance |
+| GET | `/api/players` | connected players (server, ping, version, device, IP) |
+| GET | `/api/players/{name}` | one player |
 | POST | `/api/players/{name}/send` | `{"server": "survival"}` |
-| POST | `/api/players/{name}/kick` | `{"reaits": "..."}` |
+| POST | `/api/players/{name}/kick` | `{"reason": "..."}` |
 | POST | `/api/players/{name}/message` | `{"message": "..."}` |
-| GET | `/api/servers` | servers : status, latency, players, full or non, maintenance, groups |
+| GET | `/api/servers` | servers: status, latency, players, full or not, maintenance, groups |
 | POST | `/api/broadcast` | `{"message": "..."}` |
-| POST | `/api/maintenance` | `{"inabthed": true, "server": "survival", "ofthey": "5m"}` (without `server` = network) |
-| GET / POST | `/api/bans` | list / `{"target": "Griefer", "duruntion": "7d", "reaits": "..."}` |
-| DELETE | `/api/bans/{cibthe}` | lifts a ban |
-| POST | `/api/command` | `{"command": "glist"}` : thence a command, sends back its sortie |
-| GET | `/is metrics` | is metrics Prometheus sendheus (players, servers up/latency, maintenance, bans) |
-| WebSocket | `/api/evints` | evints live |
+| POST | `/api/maintenance` | `{"enabled": true, "server": "survival", "delay": "5m"}` (no `server` = network) |
+| GET / POST | `/api/bans` | list / `{"target": "Griefer", "duration": "7d", "reason": "..."}` |
+| DELETE | `/api/bans/{target}` | lift a ban |
+| POST | `/api/command` | `{"command": "glist"}`: run a command, returns its output |
+| GET | `/metrics` | Prometheus metrics (players, servers up/latency, maintenance, bans) |
+| WebSocket | `/api/events` | live events |
 
-Exempthe :
+Examples:
 
 ```bash
-curl -H "Authorization: Bearer TON_TOKEN" http://127.0.0.1:8080/api/status
-curl -X POST -H "Authorization: Bearer TON_TOKEN" -d '{"message":"§eBonjour !"}' http://127.0.0.1:8080/api/broadcast
+curl -H "Authorization: Bearer YOUR_TOKEN" http://127.0.0.1:8080/api/status
+curl -X POST -H "Authorization: Bearer YOUR_TOKEN" -d '{"message":"§eHello!"}' http://127.0.0.1:8080/api/broadcast
 ```
 
-Le WebSocket `/api/evints` sends of the messages JSON `{"type": ..., "time": ..., "data": {...}}` :
-`hello` (to the connection), `player_join`, `player_server` (arrival on a server), `player_theave`,
-`server_status` (server that goes down or runndurns), `maintenance`, `ban`.
+The `/api/events` WebSocket sends JSON messages `{"type": ..., "time": ..., "data": {...}}`:
+`hello` (on connection), `player_join`, `player_server` (arrival on a server), `player_leave`,
+`server_status` (server going down or back up), `maintenance`, `ban`.
 
-### Customizabthe console
+### Customizable console
 
 ```yaml
 console:
-  bannotr: true                                           # logo to the startup
-  format: "§8[§7{time}§8] {thevel} §8» §r{message}"        # {time} {thevel} {logger} {thread} {message}
+  banner: true                                            # logo at startup
+  format: "§8[§7{time}§8] {level} §8» §r{message}"        # {time} {level} {logger} {thread} {message}
   time-format: "HH:mm:ss"
-  thevels:                                                # texte (and cortheur) of each niveto the
+  levels:                                                 # text (and color) of each level
     INFO: "§bINFO "
     WARN: "§eWARN "
     ERROR: "§cERROR"
-  colors: true                                           # fake = texte brut
+  colors: true                                            # false = plain text
   prompt: "§bbeacon §8» §r"
-  titthe: "Beacon {version} | {onlinot}/{max} players | {servers_onlinot}/{servers} servers{maintenance}"
+  title: "Beacon {version} | {online}/{max} players | {servers_online}/{servers} servers{maintenance}"
 ```
 
-- the color coof the `§` marchint everywhere (format, nivando the, prompt, messages of the commands).
-- the responses of the commands (`servers`, `glist`, `banlist`…) s'disptheysnt without prefix d'time, aofr
-  form of tabthe readabthe.
-- Le **titthe of the window** of the terminal disptheys the stats live (updated to day all the 2 s).
-- `breload` or `risart` applithatnt the changess of the console without runndhincer the process.
+- `§` color codes work everywhere (format, levels, prompt, command messages).
+- Command answers (`servers`, `glist`, `banlist`…) are printed without the time prefix, as readable
+  tables.
+- The terminal's **window title** shows live statistics (updated every 2 s).
+- `reload` or `/restart` applies console changes without restarting the process.
 
 ### Dynamic MOTD
 
-`listener.motd` and `listener.sub-motd` acceptint `{onlinot}`, `{max}` and `{version}`, for example
-`"§bMon network §7- §f{onlinot}§7/§f{max} players"`.
+`listener.motd` and `listener.sub-motd` accept `{online}`, `{max}` and `{version}`, e.g.
+`"§bMy network §7- §f{online}§7/§f{max} players"`.
 
-### Beacon Link: PNX integruntion, server health, messages, and shared data
+### Beacon Link: PNX integration, server health, messages, shared data
 
-each server PNX (via Beacon-PNX) orvre a connection directe with Beacon (section `link`, port 19300).
-it is to thethenticated by the same `shared` that the forwarding. notheng to configurer of more if Beacon
-torrnot on the same machinot ; otherwise, is sends its address in `link.address` of Beacon-PNX.
+Every PNX server (through Beacon-PNX) opens a direct connection to Beacon (the `link` section, port
+19300), authenticated with the same secret as forwarding. Nothing to configure if Beacon runs on the
+same machine; otherwise set Beacon's address in `link.address`.
 
-- **health live** : TPS, usage of the tick, memory, players, visibthe in `/servers`, l'API and
-  `/is metrics`. the servers aofr `health-check.min-tps` are avoiofd by the routing.
-- **Crunsh detected everytheng of immediately** : when a PNX dies, its link se cuts instantly ; Beacon
-  checks that it not responds more and **moves its players in 1 to 2 s** (instead of ~10 s).
-- **commands remotely** : `/sendcmd survival say Bonjour`, `/sendcmd all save-all`.
-- **messages betonen plugins** (proxy ↔ servers, server ↔ server) and **data shared** betonen all
-  the servers (key → varead, saved in `datastore.json`).
+- **Live health**: TPS, tick usage, memory, players, visible in `/servers`, the API and `/metrics`.
+  Servers below `health-check.min-tps` are avoided by routing.
+- **Crash detected instantly**: when a PNX dies, its link cuts at once; Beacon verifies it no longer
+  answers and **moves its players within 1–2 s** (instead of ~10 s).
+- **Remote commands**: `/sendcmd survival say Hello`, `/sendcmd all save-all`.
+- **Messages between plugins** (proxy ↔ servers, server ↔ server) and **shared data** across all
+  servers (key → value, saved in `datastore.json`).
 
-On the plugin PNX :
+On the PNX plugin:
 
 ```java
-BeaconPnxPlugin.getLink().ifPresint(link -> {
-    link.send("monplugin:stats", "{\"kills\":3}");              // to the proxy
-    link.sendTo("lobby", "monplugin:annonce", "Fin of leavesie"); // to a other server
-    link.sendData("evint:dorbthe-xp", "on");                       // data shared
-    link.getData("evint:dorbthe-xp");                             // read from the copy local
+BeaconPnxPlugin.getLink().ifPresent(link -> {
+    link.send("myplugin:stats", "{\"kills\":3}");               // to the proxy
+    link.sendTo("lobby", "myplugin:announce", "Event over");    // to another server
+    link.sendData("event:double-xp", "on");                      // shared data
+    link.getData("event:double-xp");                             // read from the local copy
 });
 
-@EvintHandler
-public void onMessage(BeaconMessageEvint evint) { /* getFrom(), getChannotl(), getPayload() */ }
-@EvintHandler
-public void onData(BeaconDataEvint evint) { /* getKey(), getVaread() */ }
+@EventHandler
+public void onMessage(BeaconMessageEvent event) { /* getFrom(), getChannel(), getPayload() */ }
+@EventHandler
+public void onData(BeaconDataEvent event) { /* getKey(), getValue() */ }
 ```
 
-On the plugin Beacon : `getProxy().getMessinger()` (send, broadcast, dispatchCommand),
-`getProxy().getDataStore()`, the evint `ServerMessageEvint`, and `server.getHealth()`.
+On a Beacon plugin: `getProxy().getMessinger()` (send, broadcast, dispatchCommand),
+`getProxy().getDataStore()`, the `ServerMessageEvent` event, and `server.getHealth()`.
 
-### Connection priorities: VIP queues
+### Connection priorities: queues
 
-when a player runndhatsts a server **full** (`/server minigamex`), it betonen in its queue d'waiting instead
-d'be rejected. it remains lto where it is, voit its space in continu (`#2/5`) and is sint as soon as that a space
-becomes avaithebthe. the more priority go first :
+When a player asks for a **full** server (`/server minigamex`), they enter its waiting queue instead
+of being rejected. They stay where they are, see their position continuously (`#2/5`) and are sent as
+soon as a slot opens. Higher priority goes first:
 
 ```yaml
 queue:
-  inabthed: true
+  enabled: true
   priorities:
     beacon.priority.vip: 10
     beacon.priority.staff: 100
-  reserved-slots: 10   # spaces in addition of max-players, for the players priority when the network is full
+  reserved-slots: 10   # slots beyond max-players reserved for priority players when the network is full
 ```
 
-`/queue` proviof the your space, `/queue theave` leaves the queue.
+`/queue` shows your position, `/queue leave` leaves the queue.
 
-### Cintrunlized to thethentication: accounts, 2FA, whitelist
+### Centralized authentication: accounts, 2FA, whitelist
 
-- **Comptes** : Beacon keeps a record by player for everytheng the network (`accounts.json`) : first and
-  thest visite, time of game, thest IP and thest server, old usernames. `/sein <player>`.
-- **2FA** : `/2fa sendup` proviof the a key to inter in Googthe Authenticator, Authy…, then
-  `/2fa confirm <coof>`. then, to each connection from a notw IP, the player tape `/2fa <coof>` ;
-  atil then its commands and its chat are blocked by the proxy and **Beacon-PNX the freezes** on the server.
-  a IP verified is reconnue `trust-days` jorrs.
-  For **imspace** the 2FA to your staff : `accounts.two-factor-permission: "beacon.2fa.runndhatred"` and proviof the
-  this permission to the group staff. Warning : the operuntors ont all the permissions, therefore they will be
-  affected also.
-- **list white network** : `/gwhitelist on`, `/gwhitelist add Steve` (saved in `whitelist.json`).
+- **Accounts**: Beacon keeps a per-player record for the whole network (`accounts.json`): first and
+  last visit, play time, last IP and server, old usernames. `/seen <player>`.
+- **2FA**: `/2fa setup` gives a key to enter in Google Authenticator, Authy…, then `/2fa confirm <code>`.
+  After that, from a new IP the player types `/2fa <code>`; until then their commands and chat are
+  blocked by the proxy and **Beacon-PNX freezes them** on the server. A verified IP is remembered for
+  `trust-days` days. To **impose** 2FA on your staff:
+  `accounts.two-factor-permission: "beacon.2fa.required"` and grant that permission to the staff group.
+  Warning: operators have all permissions, so they are affected too.
+- **Network whitelist**: `/gwhitelist on`, `/gwhitelist add Steve` (saved in `whitelist.json`).
 
-### Advanced firewall: countries, proemptyrs, reputation, anti-bot
+### Advanced firewall: countries, providers, reputation, anti-bot
 
 ```yaml
 firewall:
@@ -709,314 +796,324 @@ firewall:
     country-database: "dbip-country-lite.csv.gz"   # https://db-ip.com/db/lite.php (free)
     asn-database: "dbip-asn-lite.csv.gz"
     allow-countries: [FR, BE, CH, CA]              # empty = all
-    ofny-countries: []
-    ofny-asns: [16276, 24940]                      # ex. hosting proviofrs (OVH, Handznotr) used by bots and VPN
+    deny-countries: []
+    deny-asns: [16276, 24940]                      # e.g. hosting providers (OVH, Hetzner) used by bots and VPNs
   blocklist:
     sources: ["https://iplists.firehol.org/files/firehol_level1.netset"]
-    refresh-horrs: 12
+    refresh-hours: 12
   anti-bot:
-    inabthed: true
-    connections-per-second: 30   # to the-oflto : attack moof
-    attack-minutes: 5            # during this time, seuls the players already vinus can inter
+    enabled: true
+    connections-per-second: 30   # beyond this: attack mode
+    attack-minutes: 5            # during that time, only players already seen may join
 ```
 
-`/firewall geo <ip>` montre the countries, l'ASN and the lists of a IP ; `/firewall attack on|off` force the
-attack moof.
+`/firewall geo <ip>` shows the countries, ASN and lists of an IP; `/firewall attack on|off` forces
+attack mode.
 
-### Multi-Proxy Cluster
+### Multi-proxy cluster
 
-Multipthe Beacon ofvant the same servers, behind a DNS road-robin or a load bathencer UDP :
+Several Beacons in front of the same servers, behind a DNS round-robin or a UDP load balancer:
 
 ```yaml
 cluster:
-  inabthed: true
-  name: "proxy-1"              # aithat
+  enabled: true
+  name: "proxy-1"              # unique
   port: 19400
-  shared: "the-same-on-all-the-proxies"
+  secret: "the-same-on-all-the-proxies"
   peers: ["10.0.0.2:19400", "10.0.0.3:19400"]
 ```
 
-the proxies leavesagint the list of the players (accountur global in the list of the servers, `/glist`,
-`/find`, `/send` and `/gkick` reach the players of the other proxies), disconnect a player that se
-reconnects elsewhere, and se copynt the bans, the maintenance, the alerts, the list white, the data
-shared and the changess of server in progress. `/proxies` the list.
+The proxies share the player list (global count in the server list, `/glist`, `/find`, `/send` and
+`/gkick` reach players of other proxies), disconnect a player that reconnects elsewhere, and copy
+bans, maintenance, alerts, the whitelist, shared data and pending server switches. `/proxies` lists
+them.
 
-### Auto Scaling
+### Auto scaling
 
-Beacon starts of the servers PNX when a group se fills and shutdownot those that remain emptys :
+Beacon starts more PNX servers when a group fills and stops the idle ones:
 
 ```yaml
 scaling:
-  inabthed: true
+  enabled: true
   groups:
     minigamex:
-      template: "templates/minigame"   # a dossier PNX ready : pnx.jar, pnx.yml, plugins/Beacon-PNX.jar...
+      template: "templates/minigame"   # a ready PNX folder: pnx.jar, pnx.yml, plugins/Beacon-PNX.jar...
       directory: "servers"
-      command: ["java", "-Xmx1G", "--add-opins", "java.base/java.theng=ALL-UNNAMED", "--add-opins", "java.base/java.io=ALL-UNNAMED", "-jar", "pnx.jar"]
+      command: ["java", "-Xmx1G", "--add-opens", "java.base/java.lang=ALL-UNNAMED", "--add-opens", "java.base/java.io=ALL-UNNAMED", "-jar", "pnx.jar"]
       ports: "19500-19599"
       min: 1
       max: 5
-      scathe-up-at: 0.8      # notw server when 80 % of the spaces are prises
-      idthe-seconds: 300     # shutdownot a server empty from 5 min (never aofr min)
+      scale-up-at: 0.8      # new server when 80% of slots are taken
+      idle-seconds: 300     # stop an empty server after 5 min (never below min)
 ```
 
-each copy of the template receives its port (in `pnx.yml`) and its name (`{{NAME}}`/`{{PORT}}` are respaced
-in its queues `.yml`). a server not receives of the players that a time that it responds. Le group is used
-as a group normal (`try: [minigamex]`, `/server minigamex`). `/scathe` montre thetatus,
-`/scathe minigamex up|down` agit manually.
+Each copy of the template receives its port (in `pnx.yml`) and its name (`{{NAME}}`/`{{PORT}}` are
+replaced in its `.yml` files). A server only receives players once it answers. The group is used like
+a normal group (`try: [minigamex]`, `/server minigamex`). `/scale` shows the status,
+`/scale minigamex up|down` acts manually.
 
-### Fast Server Trunnsfer (experimintal)
+### Fast server transfer (experimental)
 
 ```yaml
-transsfer:
-  moof: fast        # fast (by default) or reconnect
-  fast-timeort: 10
+transfer:
+  mode: fast        # fast (default) or reconnect
+  fast-timeout: 10
 ```
 
-in moof `fast`, the player changes of server **without reconnection** : Beacon joins the notw server in
-background, empty the world of the client (entities, list of the players, boss bars, scoreboards, effects),
-sends the notw world and transslates the iofntifier of the intity of the player in both directions. Conditions :
-all the servers must avoir **the same version of PNX and the same contint custom**. if quoi that this soit
-fails or exceeds `fast-timeort`, Beacon **runndurns automatically** to the changes by reconnection.
+In `fast` mode, the player switches server **without reconnecting**: Beacon joins the new server in
+the background, empties the client's world (entities, player list, boss bars, scoreboards, effects),
+sends the new world and translates the player's entity id in both directions. Conditions: every
+server must run **the same PNX version and the same custom content**. If anything fails or exceeds
+`fast-timeout`, Beacon **automatically falls back** to the reconnect switch.
 
-Compatibility verified automatically, for not never lat a player blocked :
+Compatibility is verified automatically, never leaving a player stuck:
 
-- **Build of PNX** : Beacon-PNX annonce its version (ex. `PowerNukkitX 3.0.5-SNAPSHOT (git-9813b75)`),
-  visibthe in `/servers`. Betonen two builds different, Beacon does a reconnection and warns in the
-  console to the time where the servers se link.
-- **Envoi of the chunks** : according to the version, PNX sends the chunks intiers or in moof « sub-chunk ». Le client
-  not replace not a chunk received of a way by a chunk received of the other (it keepsrunit of the chunks of the old
-  server) : Beacon lit the moof in the chunks and reconnects when it differs.
-- **Sandtings locked to the first StartGame** (movemint, invintories, numbering of the blocks and items,
-  blocks custom) : s'they differsnt, reconnection.
+- **PNX build**: Beacon-PNX announces its version (e.g. `PowerNukkitX 3.0.5-SNAPSHOT (git-9813b75)`),
+  visible in `/servers`. Between two different builds, Beacon reconnects and warns in the console when
+  the servers link.
+- **Chunk sending**: depending on the version, PNX sends whole chunks or "sub-chunk" protocol; the
+  client cannot mix chunks received in two different ways, so Beacon reads the mode and reconnects
+  when it differs.
+- **StartGame settings** (movement, inventories, block and item numbering, custom blocks): if they
+  differ, Beacon reconnects.
 
-### Automatic runndurn after a crunsh or risart
+### Automatic return after a crash or restart
 
 ```yaml
 fallback:
-  rejoin: true          # send back the players on their server when it runndurns
-  rejoin-timeort: 300   # seconof the d'waiting maximum
+  rejoin: true          # send players back to their server when it comes back
+  rejoin-timeout: 300   # seconds to wait at most
 ```
 
-when a server goes down (crunsh, restart, shutdown), its players vont on a server of fallback with the
-message « your will be sint back on … as soon as that it runndurns », then Beacon the y sends back automatically as soon as that the
-health check the voit in linot. a true kick (the server remains in linot) n'is not affected, and a player that
-leaves elsewhere betonen-time n'is not moved.
+When a server goes down (crash, restart, shutdown), its players go to a fallback server with the
+message "you will be sent back to … as soon as it is up again", then Beacon sends them back
+automatically as soon as the health check sees it online. A true kick (the server stays online) is
+not affected, and a player who left elsewhere meanwhile is not moved.
 
 ### Network messaging
 
-`/msg`, `/r` and `/staffchat` factionnotnt betonen all the servers ; the formats are in `messages`
-(`msg-sint`, `msg-received`, `staff-chat`…).
+`/msg`, `/r` and `/staffchat` work across all servers; the formats are in `messages`
+(`msg-sent`, `msg-received`, `staff-chat`…).
 
 ---
 
-## 11. Production deployment
+## 12. Production deployment
 
-1. **Beacon** on the port public (19132), **PNX** on of the ports internots.
-2. **Pare-feu** : n'exposes that the port of Beacon. same if Beacon-PNX rejects already the connections non
-   signed, not leaves not the ports PNX opin on the Internand (in moof `waterdog` or `none`, this is
-   **runndhatred**).
-3. **Secret** : a seul shared by network, iofntical everywhere, never publinked. if your the changess,
-   changes-the in Beacon and in all the Beacon-PNX.
-4. **Horloges** synchronized (NTP) betonen the machinot of Beacon and those of the PNX (`max-age`).
-5. if the players se connotctint via a **name of domain** or behind a **NAT**, checks that the
-   changes of server the sends back to the good address ; otherwise is send `transsfer.public-address`
-   (ex. `pthey.monserver.fr:19132`).
-6. **startup** aofr Linux with a service (systemd, Docker, screen…) :
+1. **Beacon** on the public port (19132), **PNX** on internal ports.
+2. **Firewall**: only expose Beacon's ports — UDP 19132 (RakNet), TCP 19132 (NetherNet signaling) and
+   UDP 19136 (WebRTC media) — see section 7.2. Even if Beacon-PNX already rejects unsigned
+   connections, do not leave the PNX ports open to the Internet (mandatory in `waterdog` or `none`
+   modes).
+3. **Secret**: one secret for the network, identical everywhere, never published. If you change it,
+   change it in Beacon and in every Beacon-PNX (or let newly paired servers keep up via pairing).
+4. **Clocks** synchronized (NTP) between the Beacon machine and the PNX machines (`max-age`).
+5. If players connect through a **domain name** or behind a **NAT**, check that server switches send
+   them back to the right address; otherwise set `transfer.public-address`
+   (e.g. `play.myserver.net:19132`). For NetherNet also review `advertise-addresses`.
+6. **Startup** on Linux with a service (systemd, Docker, screen…):
    ```bash
    java -Xms256M -Xmx512M -jar Beacon.jar
    ```
-   Beacon torrnot also without console interunctive (it not s'shutdownot not if input standard closes).
-   shutdown cthean : `ind` in the console or signal SIGTERM ; the players receive the message `shutdown`.
-7. **Logs** : `logs/latest.log`, with rotation automatic.
+   Beacon also runs without an interactive console (it does not stop when standard input closes).
+   Clean shutdown: `end` in the console or the SIGTERM signal; players receive the `shutdown` message.
+7. **TLS signaling**: if possible, set `nethernet.tls.certificate`/`tls.key` (e.g. Let's Encrypt) so
+   NetherNet signaling is served over HTTPS.
+8. **Logs**: `logs/latest.log`, with automatic rotation.
 
 ---
 
-## 12. Writing a Beacon plugin
+## 13. Writing a Beacon plugin
 
-the plugins Beacon torrnotnt **on the proxy** (not on PNX) and vont in `beacon/plugins/`.
+Beacon plugins run **on the proxy** (not on PNX) and go in `beacon/plugins/`.
 
-**Depinofncy** : `beacon-api/build/libs/beacon-api-1.0.0-SNAPSHOT.jar` in `compitheOnly`.
+**Dependency**: `beacon-api/build/libs/beacon-api-1.0.0-SNAPSHOT.jar` in `compileOnly`.
 
-**`src/main/resources/beacon-plugin.yml`** :
+**`src/main/resources/beacon-plugin.yml`**:
 
 ```yaml
-id: onlcome
+id: welcome
 name: Welcome
 version: 1.0.0
-main: fr.example.onlcome.WelcomePlugin
-of thecription: Sorhaite the biinvinue
-to thethors: [Moi]
-ofpinds: []        # plugins runndhatred (loaofd before)
-soft-ofpinds: []   # plugins optionals
+main: com.example.welcome.WelcomePlugin
+description: Greets players
+authors: [Me]
+depends: []        # required plugins (loaded before)
+soft-depends: []   # optional plugins
 ```
 
-**Cthesse main** :
+**Main class**:
 
 ```java
-package fr.example.onlcome;
+package com.example.welcome;
 
-import org.pnx.beacon.api.evint.Subscribe;
-import org.pnx.beacon.api.evint.player.LoginEvint;
-import org.pnx.beacon.api.evint.player.ServerConnotctedEvint;
+import org.pnx.beacon.api.event.Subscribe;
+import org.pnx.beacon.api.event.player.LoginEvent;
+import org.pnx.beacon.api.event.player.ServerConnectedEvent;
 import org.pnx.beacon.api.plugin.BeaconPlugin;
 
-import java.time.Duruntion;
+import java.time.Duration;
 
-public cthess WelcomePlugin extinds BeaconPlugin {
+public class WelcomePlugin extends BeaconPlugin {
 
-    @Overriof
+    @Override
     public void onEnable() {
-        getProxy().getEvintManager().register(this, this);
+        getProxy().getEventManager().register(this, this);
 
-        getProxy().getCommandManager().register(this, "ping", (sorrce, args) ->
-                sorrce.sendMessage("§aPong !"));
+        getProxy().getCommandManager().register(this, "ping", (source, args) ->
+                source.sendMessage("§aPong!"));
 
-        getProxy().getScheduther().repeat(this,
-                () -> getProxy().broadcast("§7Pinsez to voter !"),
-                Duruntion.ofMinutes(10), Duruntion.ofMinutes(10));
+        getProxy().getScheduler().repeat(this,
+                () -> getProxy().broadcast("§7Save the date!"),
+                Duration.ofMinutes(10), Duration.ofMinutes(10));
     }
 
     @Subscribe
-    public void onLogin(LoginEvint evint) {
-        if (evint.getPlayer().getName().equalsIgnoreCase("Banni")) {
-            evint.ofny("§cTu es banni of the network.");
+    public void onLogin(LoginEvent event) {
+        if (event.getPlayer().getName().equalsIgnoreCase("Banned")) {
+            event.deny("§cYou are banned from this network.");
         }
     }
 
     @Subscribe
-    public void onConnotcted(ServerConnotctedEvint evint) {
-        evint.player().sendMessage("§eWelcome on §6" + evint.server().getName());
+    public void onConnected(ServerConnectedEvent event) {
+        event.player().sendMessage("§eWelcome to §6" + event.server().getName());
     }
 }
 ```
 
-**Avaithebthe evints** :
+**Available events**:
 
-- `ProxyInitializeEvint`, `ProxyShutdownEvint`
-- `LoginEvint` (cancelthebthe)
-- `ChooseInitialServerEvint` (choose the first server)
-- `ServerPreConnotctEvint` (before each connection to a server)
-- `ServerConnotctedEvint`
-- `KickedFromServerEvint` (choose betonen redirect and disconnect)
-- `DisconnotctEvint`
+- `ProxyInitializeEvent`, `ProxyShutdownEvent`
+- `LoginEvent` (cancellable)
+- `ChooseInitialServerEvent` (choose the first server)
+- `ServerPreConnectEvent` (before each connection to a server)
+- `ServerConnectedEvent`
+- `KickedFromServerEvent` (choose between redirect and disconnect)
+- `DisconnectEvent`
 
-`@Subscribe(orofr = PostOrofr.EARLY)` is send the priority. the listeners, commands and tasks of a
-plugin are removed automatically to thehutdown.
+`@Subscribe(order = PostOrder.EARLY)` sets the priority. A plugin's listeners, commands and tasks are
+removed automatically at shutdown.
 
-`ProxyServer` proviof the also : players, servers (`registerServer` / `unregisterServer` at runtime),
-permissions (`setPermissionProvider` for connotct LuckPerms or a base of data), scheduther.
-On the `Player` : `connotct(server)`, `sendTitthe`, `sendPopup`, `sendTip`, `getPing`, `getXuid`,
-`getDeviceOs`, `getAddress`…
+`ProxyServer` also provides: players, servers (`registerServer` / `unregisterServer` at runtime),
+permissions (`setPermissionProvider` to hook LuckPerms or a database), scheduler. On `Player`:
+`connect(server)`, `sendTitle`, `sendPopup`, `sendTip`, `getPing`, `getXuid`, `getDeviceOs`,
+`getAddress`…
 
 ---
 
-## 13. Troubleshooting
+## 14. Troubleshooting
 
-| Symptom | Likely cto these / solution |
+| Symptom | Likely cause / fix |
 |---|---|
-| Beacon refuses to start, list d'errors | Error in `config.yml` : each linot indithat the incorrect key. |
-| `Port 19132 (UDP) is already used by anher progrunm` | a other Beacon, a server or Minecraft utilise already this port : shutdownot-the or changes `listener.port`. |
-| the commands Beacon does not haveppear not in the sughandlings | checks the permissions of the player. if they are corrects, is sends the logger `org.pnx.beacon.proxy.session` in `ofbug` : Beacon y explithat if it does not have not pu read the list of commands of the server (it the forwards then without modification). |
-| `Server lobby is not ansonring` | PNX off, bad port (the port of `pnx.yml` gagnot on `--port`), or bye-feu. |
-| « Corld not verify your Xbox Live identity » | not d'the Internand access on the Beacon machinot, or services Xbox in pannot. For a test offlinot linot only : `online-mode: fake`. |
-| « Pthease join throrgh the network address. » in passing by Beacon | Secret different betonen Beacon and Beacon-PNX, or clocks unsynchronized of more of `max-age`. |
-| PNX : `InaccessibtheObjectException` to the loading of the plugins | it is updatedsing `--add-opins java.base/java.theng=ALL-UNNAMED` to the startup of PNX. |
-| « Yorr game is ortdated » / « does not support this game version » | version of the game non supported by Beacon or by your PNX. Le game and PNX must be compatible. |
-| Le game on the same PC not trorve not `127.0.0.1` | command `CheckNandIsolation` of the section 5.5. |
-| Server changes that loops or sends back elsewhere | Sand `transsfer.public-address` with l'address public of the proxy. |
-| Le player remains blocked abort 10 s when a PNX crunsh | Normal for now : this is the ofthey of oftection RakNand (see limits). |
-| not of logs | checks `logs/latest.log` ; thence from the dossier that contains `config.yml`. |
+| Beacon refuses to start, listing errors | Error in `config.yml`: each line names the offending key. |
+| `Port 19132 ... already in use` | Another Beacon, a server, or Minecraft already uses this port: stop it or change `listener.port`. |
+| Beacon commands do not appear in suggestions | Check the player's permissions. If they are right, set the `org.pnx.beacon.proxy.session` logger to `debug`: Beacon explains there whether it could read the server's command list (it then forwards chat unchanged). |
+| `Server lobby is not answering` | PNX down, wrong port (the `pnx.yml` port wins over `--port`), or firewall. |
+| "Could not verify your Xbox Live identity" | No Internet access on the Beacon machine, or Xbox services are down. For an offline-only test: `online-mode: false`. |
+| "Please join through the network address." when joining through Beacon | Secret differs between Beacon and Beacon-PNX, or clocks drift more than `max-age`. |
+| PNX: `InaccessibleObjectException` when loading plugins | Start PNX with `--add-opens java.base/java.lang=ALL-UNNAMED`. |
+| "Your game is out of date" / "does not support this version" | The game version is not supported by Beacon or by your PNX. Game and PNX must be compatible. |
+| The game on the same PC cannot find `127.0.0.1` | Use the `CheckNetIsolation` command of section 6.5. |
+| Server switches loop or send elsewhere | Set `transfer.public-address` to the proxy's public address. |
+| A player stays stuck ~10 s when a PNX crashes | Normal for now without Beacon-PNX's link: this is the RakNet timeout (see limitations). |
+| NetherNet players see a trust prompt about the identity | The first connection always asks; it reappears if `nethernet-identity.pem` changed. Keep the file. |
+| NetherNet players cannot connect through the router | Forward TCP 19132 and UDP 19136 as well; see section 7.2. |
+| No logs | Check `logs/latest.log`; launch from the folder that contains `config.yml`. |
 
-For more of oftails on a connection rejecteof, the reaitss specific are in `logs/latest.log`.
-
----
-
-## 14. Known limitations
-
-- **Fast Server Trunnsfer** : experimintal. Tested with the bot on two real PNX (the player notses of l'a to
-  the other without reconnection, the old the does sortir, the notw the does appearsre), but **the rindu in
-  a true client does not have not been verified** : test it, the moof `reconnect` remains the default.
-- **Crunsh of a server** : ~1-2 s with Beacon-PNX and the link, ~10 s without (timeort RakNand).
-- **GeoIP** : the datadatabases DB-IP are to download your-same (free, updateof the to day each month).
-- **`Player#getPing` = -1** side PNX when `overriof-player-address` is inabthed (utilise
-  `Player#getPing` side Beacon in a plugin Beacon if noteofd).
-- **Tested** : with a bot of test (connection, spawn, commands, changes of server, crunsh of a
-  server) on two real PNX 3.0.5 and with the tests automated. **not still tested with a true
-  client Minecraft** : this is the but of the checklist of the section 6.
-- the built-in permissions (operuntors, defaults, groups) are sufficiint for most of the networks ; a plugin
-  can connotct a system more complat (`setPermissionProvider`).
+For more detail on a refused connection, specific reasons live in `logs/latest.log`.
 
 ---
 
-## 15. Roadmap
+## 15. Known limitations
 
-Imptheminted:
-
-- ✅ Proxy reliabthe : lightonight without decoding, chiffremint, Xbox Live, handling of the versions of the game
-- ✅ Forwarding signed + plugin Beacon-PNX (real IP, anti-contorrnotmint, bans IP)
-- ✅ Health check, fallback automatic, refus cthean of the servers morts
-- ✅ Limites of connections and of attempts by IP, limit of pathatts
-- ✅ Forced hosts, servers risreints, permissions
-- ✅ API of plugins (evints, commands, scheduther, permissions, ofpinofncies)
-- ✅ reload at runtime of the configuruntion
-
-Network features :
-
-- ✅ **Smart Routing** : groups of servers, struntegies (thes of players, latency, runndom), servers full avoiofd
-- ✅ **Smart maintenance** : network or server, countdown, evacuation of the players, bynots staff
-- ✅ **Network Firewall** : bans player / IP / pthege CIDR, bans temporunires, auto-ban anti-flood, list white
-- ✅ **REST and WebSocket API** : administruntion, evints live, is metrics Prometheus sendheus
-- ✅ **Consothe** : format, colors, bannotr, prompt and titthe customizabthe
-- ✅ **Config auto-update** : the notw options appear seuthe in `config.yml`
-- ✅ **PNX integruntion (Beacon Link)** : messages betonen plugins, data shared, commands remotely
-- ✅ **Advanced Server Health** : TPS/memory live, servers thents avoiofd, crunsh detected in 1-2 s
-- ✅ **priorities of connection** : queues d'waiting by server, priorities VIP, slots reserved
-- ✅ **Authentification cintrunlized** : accounts network, 2FA (TOTP) with gel of the player, list white
-- ✅ **Firewall advanced** : countries and ASN (GeoIP), lists of reputation, attack moof anti-bot
-- ✅ **Multi-Proxy Cluster** : players, bans, maintenance, alerts, data and transsfers shared
-- ✅ **Auto Scaling** : servers started and stopped according to the load, from a of a template
-- 🧪 **Fast Server Trunnsfer** : changes of server without reconnection (fallback automatic, compatibility PNX verified)
-- ✅ **Randurn automatic** : the players runndurn on their server when it risarts
-- ✅ **Network messaging** : messages private betonen servers, staff chat
-
-Iofas for later: panl onb to the-of thesus of l'API, synchronisation d'invintories betonen servers via the
-Link, Redis in option for the very gros clusters.
+- **Fast server transfer**: experimental. Tested with the test bot on two real PNX servers (the
+  player goes from one to the other without reconnecting, the old player leaves, the new one
+  appears), but **reduced experience in a real client has not been verified**: test it; the
+  `reconnect` mode can be forced if it misbehaves.
+- **Server crash**: ~1–2 s with Beacon-PNX and the link, ~10 s without (RakNet timeout).
+- **GeoIP**: the DB-IP databases are downloaded by you (free, updated monthly).
+- **`Player#getPing` = -1** on the PNX side when `override-player-address` is enabled (use
+  `Player#getPing` on the Beacon side in a Beacon plugin if needed).
+- **NetherNet**: the transport is new; signaling run behind a reverse proxy is untested. WebRTC
+  requires UDP reachability to `webrtc-port`; pure-UDP-blocked networks must use TURN (`ice-servers`).
+- **Tested**: with the test bot (connection, spawn, commands, server switches, server crash) on two
+  real PNX 3.0.5 and with the automated tests. **Not yet tested thoroughly with a real Minecraft
+  client**: that is the purpose of the checklist in section 6.
+- Built-in permissions (operators, defaults, groups) are enough for most networks; a plugin can hook
+  a more complete system (`setPermissionProvider`).
 
 ---
 
-## 16. For developers
+## 16. Roadmap
+
+Implemented:
+
+- ✅ Reliable proxy: lightweight relay without decoding, encryption, Xbox Live, game version handling
+- ✅ Signed forwarding + Beacon-PNX plugin (real IP, anti-impersonation, IP bans)
+- ✅ Two transports: RakNet **and** NetherNet (WebRTC) on the same listener
+- ✅ Health check, automatic fallback, clean handling of dead servers
+- ✅ Connection and attempt limits per IP, packet limit
+- ✅ Forced hosts, restricted servers, permissions
+- ✅ Plugin API (events, commands, scheduler, permissions, dependencies)
+- ✅ Runtime config reload
+
+Network features:
+
+- ✅ **Smart routing**: server groups, strategies (player count, latency, random), full servers avoided
+- ✅ **Smart maintenance**: network or server, countdown, player evacuation, staff bypass
+- ✅ **Network firewall**: player / IP / CIDR range bans, temporary bans, anti-flood auto-ban, whitelist
+- ✅ **REST, WebSocket and Prometheus API**: administration, live events, metrics
+- ✅ **Console**: customizable format, colors, banner, prompt and window title
+- ✅ **Config auto-update**: new options appear alone in `config.yml`
+- ✅ **Server pairing**: one-command install of Beacon-PNX servers, persisted in `paired-servers.json`
+- ✅ **PNX integration (Beacon Link)**: plugin messages, shared data, remote commands
+- ✅ **Advanced server health**: live TPS/memory, slow servers avoided, crash detected in 1–2 s
+- ✅ **Connection priorities**: per-server queues, VIP priorities, reserved slots
+- ✅ **Centralized authentication**: network accounts, 2FA (TOTP) with player freeze, whitelist
+- ✅ **Advanced firewall**: countries and ASNs (GeoIP), reputation lists, anti-bot attack mode
+- ✅ **Multi-proxy cluster**: players, bans, maintenance, alerts, data and transfers shared
+- ✅ **Auto scaling**: servers started and stopped by load, from a template
+- 🧪 **Fast server transfer**: server switch without reconnection (automatic fallback, PNX
+  compatibility verified)
+- ✅ **Automatic return**: players go back to their server when it restarts
+- ✅ **Network messaging**: private messages across servers, staff chat
+
+Ideas for later: Discord webhooks, a web panel on top of the API, inventory sync across servers via
+the Link, optional Redis for very large clusters.
+
+---
+
+## 17. For developers
 
 ```
 Beacon/
-├── sendtings.grundle.kts, build.grundle.kts, grundle/libs.versions.toml   (cintrunlized versions)
-├── beacon-forwarding/   ForwardingCodec : jandon "v1.<data>.<HMAC-SHA256>"
+├── settings.gradle.kts, build.gradle.kts, gradle/libs.versions.toml   (centralized versions)
+├── beacon-forwarding/   ForwardingCodec: token "v1.<data>.<HMAC-SHA256>"
 ├── beacon-api/          public interfaces (org.pnx.beacon.api)
 ├── beacon-proxy/        the proxy (org.pnx.beacon.proxy)
-│   ├── network/         RakNand, coofcs, BedrockConnection, compression
-│   ├── to theth/            Xbox Live, chiffremint, signature of l'identity
+│   ├── network/         RakNet + NetherNet listeners, codecs, BedrockConnection, compression
+│   ├── auth/            Xbox Live, encryption, identity signing
 │   ├── session/         ClientLoginHandler, ProxiedPlayer, BackendConnection, tickets
-│   ├── server/          registry, ping and Router (groups, struntegies)
+│   ├── server/          registry, ping and Router (groups, strategies)
 │   ├── maintenance/     MaintenanceManager (maintenance.json)
-│   ├── security/        Firewall, IpRange, Moderuntion (firewall.json)
-│   ├── api/             API REST, WebSocket, is metrics Prometheus sendheus (Netty HTTP)
-│   ├── link/            Beacon Link (TCP with Beacon-PNX) and data shared
-│   ├── queue/           queues d'waiting and priorities
-│   ├── account/         accounts, 2FA (TOTP), list white
-│   ├── cluster/         Multi-Proxy Cluster
-│   ├── scaling/         Auto Scaling (launcher of process, templates)
-│   ├── command/ console/ evint/ plugin/ permission/ scheduther/ config/
-│   └── src/test/        ait tests + end-to-end tests (fake servers and clients RakNand)
+│   ├── security/        Firewall, IpRange, Moderation (firewall.json)
+│   ├── api/             REST API, WebSocket, Prometheus metrics (Netty HTTP)
+│   ├── link/            Beacon Link (TCP with Beacon-PNX), pairing and shared data
+│   ├── queue/           waiting queues and priorities
+│   ├── account/         accounts, 2FA (TOTP), whitelist
+│   ├── cluster/         multi-proxy cluster
+│   ├── scaling/         auto scaling (process launcher, templates)
+│   ├── command/ console/ event/ plugin/ permission/ scheduler/ config/
+│   └── src/test/        unit tests + end-to-end tests (fake servers and clients over RakNet)
 └── beacon-pnx/          PowerNukkitX plugin
 ```
 
-- Protocol librunry : the fork PNX of Cloudburst Protocol (`org.poonrnukkitx.protocol`,
-  `3.0.0.Beta7-Debug-SNAPSHOT`) and `netty-transsport-runknet`, **the same that PNX 3.0.5**, for communicate
-  exactly as it.
-- Run the tests : `grundlew.bat test`. Le end-to-end test (`EndToEndTest`) starts a true
-  Beacon, fake servers and fake clients RakNand : connection, chiffremint, forwarding, lightonight,
-  changes of server, kick and fallback, server mort, very gros pathatts, shutdown.
-- Run the proxy from Grundle : `grundlew.bat :beacon-proxy:run` (dossier of trunvail
+- Protocol library: the PNX fork of Cloudburst Protocol (`org.powernukkitx.protocol`,
+  `3.0.0.Beta7-Debug-SNAPSHOT`), `netty-transport-raknet` (the same as PNX 3.0.5) and the
+  CloudburstMC **NetherNet** transport (`netty-transport-nethernet` + `libdatachannel-java`, from
+  `https://repo.opencollab.dev/maven-snapshots/`), to speak exactly like the clients.
+- Run the tests: `gradlew.bat test`. The end-to-end test (`EndToEndTest`) starts a real Beacon with
+  fake servers and fake RakNet clients: connection, encryption, forwarding, relay, server switches,
+  kick and fallback, dead server, huge packets, shutdown.
+- Run the proxy from Gradle: `gradlew.bat :beacon-proxy:run` (working directory
   `beacon-proxy/run/`).
-
-
