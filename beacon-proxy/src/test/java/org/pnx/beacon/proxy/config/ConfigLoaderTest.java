@@ -36,8 +36,55 @@ class ConfigLoaderTest {
     }
 
     @Test
-    void reportsEveryProblemAtOnce() {
+    void databaseAndPerGroupMotdsAreParsedAndValidated() throws Exception {
         String yaml = """
+                servers:
+                  lobby:
+                    address: "127.0.0.1:19133"
+                try: [lobby]
+                forwarding:
+                  mode: none
+                database:
+                  type: mysql
+                  host: db.example.com
+                  name: beaconprod
+                  user: beacon
+                  password: s3cret
+                motds:
+                  PVP:
+                    motd: "pvp motd"
+                    sub-motd: "pvp sub"
+                """;
+        BeaconConfig config = ConfigLoader.parse(new StringReader(yaml), "config.yml");
+        assertEquals("mysql", config.database().type());
+        assertEquals("db.example.com", config.database().host());
+        assertEquals(3306, config.database().port());
+        assertEquals("beaconprod", config.database().name());
+        assertEquals("s3cret", config.database().password());
+        assertEquals(1, config.motds().size());
+        assertEquals("pvp motd", config.motds().get("pvp").motd(), "keys are matched in lower case");
+
+        String bad = """
+                servers:
+                  lobby:
+                    address: "127.0.0.1:19133"
+                try: [lobby]
+                forwarding:
+                  mode: none
+                database:
+                  type: postgres
+                motds:
+                  broken: "not a section"
+                """;
+        ConfigException error = assertThrows(ConfigException.class,
+                () -> ConfigLoader.parse(new StringReader(bad), "config.yml"));
+        String message = error.getMessage();
+        assertTrue(message.contains("database.type"), message);
+        assertTrue(message.contains("motds.broken"), message);
+    }
+
+    @Test
+    void reportsEveryProblemAtOnce() {        String yaml = """
                 listener:
                   port: 70000
                 compression: lz4

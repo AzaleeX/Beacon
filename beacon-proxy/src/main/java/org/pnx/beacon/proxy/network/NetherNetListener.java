@@ -54,7 +54,6 @@ public final class NetherNetListener {
     private final ConnectionListener connectionListener;
 
     private OperatorIdentity identity;
-    private NetherNetHTTPServerSignaling signaling;
     private Channel channel;
     private volatile boolean running;
 
@@ -194,15 +193,12 @@ public final class NetherNetListener {
     }
 
     private void close() {
+        // Closing the server channel is enough: NetherNetServerChannel.doClose stops the signaling
+        // server it was bound with itself.
         Channel channel = this.channel;
         if (channel != null) {
             channel.close().awaitUninterruptibly(5_000);
             this.channel = null;
-        }
-        NetherNetHTTPServerSignaling signaling = this.signaling;
-        if (signaling != null) {
-            signaling.close();
-            this.signaling = null;
         }
     }
 

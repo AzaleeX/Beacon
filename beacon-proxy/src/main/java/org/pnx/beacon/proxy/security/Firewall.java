@@ -28,7 +28,8 @@ import java.util.function.LongSupplier;
 
 /**
  * Network firewall: address and player bans (permanent or timed), an allow list for whitelist mode, and
- * automatic bans for addresses that keep hitting the connection limits. Persisted in {@code firewall.json}.
+ * automatic bans for addresses that keep hitting the connection limits. Persisted in {@code firewall.json},
+ * or in the {@code beacon_bans} table when SQL storage is on (the file then keeps the allow list only).
  */
 public final class Firewall {
 
@@ -136,6 +137,9 @@ public final class Firewall {
             }
             return;
         }
+        // The database is the source of truth: anything left from the JSON files is dropped here,
+        // or a ban lifted elsewhere (its row deleted) would come back from the stale file.
+        bans.clear();
         rows.forEach((key, json) -> {
             try {
                 Ban ban = compact.fromJson(json, Ban.class);
@@ -157,8 +161,13 @@ public final class Firewall {
         database.upsert("beacon_bans", ban.type().name() + ":" + ban.target(), compact.toJson(ban));
     }
 
+    /**
+     * Persists the file copy. With the database on, the bans live in {@code beacon_bans} and the file
+     * keeps only the allow list, so its stale bans are never re-read (see {@link #loadBansFromDatabase}).
+     */
     private synchronized void save() {
-        State state = new State(List.copyOf(bans), allow.stream().map(IpRange::toString).toList());
+        List<Ban> fileBans = database.enabled() ? List.of() : List.copyOf(bans);
+        State state = new State(fileBans, allow.stream().map(IpRange::toString).toList());
         try {
             Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
             Files.writeString(temporary, gson.toJson(state), StandardCharsets.UTF_8);

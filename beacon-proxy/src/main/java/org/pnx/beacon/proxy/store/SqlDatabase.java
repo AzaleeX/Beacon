@@ -92,12 +92,10 @@ public final class SqlDatabase {
     }
 
     private Connection connection() throws SQLException {
-        Connection connection;
-        try {
-            Class.forName(driverClass); // explicit registration: service files do not all merge
-        } catch (ClassNotFoundException e) {
-            throw new SQLException("the database driver is missing", e);
+        if (driverClass == null) {
+            throw new IllegalStateException("The database is not configured: database.type disables SQL");
         }
+        Connection connection;
         if (user == null) {
             connection = DriverManager.getConnection(url);
         } else {
@@ -111,9 +109,12 @@ public final class SqlDatabase {
         return connection;
     }
 
-    /** Every row of a table as id → JSON. */
+    /** Every row of a table as id → JSON. Disabled storage reads as empty. */
     public Map<String, String> read(String table) {
         Map<String, String> rows = new LinkedHashMap<>();
+        if (!enabled()) {
+            return rows;
+        }
         try (Connection connection = connection()) {
             ResultSet result = connection.createStatement().executeQuery("SELECT id, data FROM " + table);
             while (result.next()) {
@@ -126,8 +127,11 @@ public final class SqlDatabase {
         }
     }
 
-    /** Writes one row, replacing the previous value of that id. */
+    /** Writes one row, replacing the previous value of that id. No-op on disabled storage. */
     public void upsert(String table, String id, String data) {
+        if (!enabled()) {
+            return;
+        }
         try (Connection connection = connection()) {
             try (PreparedStatement statement = connection.prepareStatement(
                     "INSERT INTO " + table + " (id, data) VALUES (?, ?) "
@@ -142,8 +146,11 @@ public final class SqlDatabase {
         }
     }
 
-    /** Removes one row; harmless when it is absent. */
+    /** Removes one row; harmless when it is absent or the storage is disabled. */
     public void delete(String table, String id) {
+        if (!enabled()) {
+            return;
+        }
         try (Connection connection = connection()) {
             try (PreparedStatement statement = connection.prepareStatement(
                     "DELETE FROM " + table + " WHERE id = ?")) {

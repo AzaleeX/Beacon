@@ -191,10 +191,6 @@ public final class AccountManager {
         });
     }
 
-    private long rowsIncludingEmptyCheck() {
-        return 0;
-    }
-
     private void repair(Account account) {
         if (account.previousNames == null) {
             account.previousNames = new ArrayList<>();
@@ -223,7 +219,12 @@ public final class AccountManager {
             String key = changed.next();
             Account account = accounts.get(key);
             if (account != null) {
-                database.upsert("beacon_accounts", key, compact.toJson(account));
+                // Serialized under the guard that also guards the mutations, never on a half-changed one
+                String json;
+                synchronized (accounts) {
+                    json = compact.toJson(account);
+                }
+                database.upsert("beacon_accounts", key, json);
             }
             changed.remove();
         }
@@ -247,10 +248,6 @@ public final class AccountManager {
 
     private static String key(Player player) {
         return player.isAuthenticated() ? "xuid:" + player.getXuid() : "name:" + player.getName().toLowerCase(Locale.ROOT);
-    }
-
-    private Account account(Player player) {
-        return accountOf(player, key(player));
     }
 
     private void update(Player player, java.util.function.Consumer<Account> change) {

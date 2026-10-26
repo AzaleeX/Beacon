@@ -9,6 +9,7 @@ import org.pnx.beacon.api.server.ServerStatus;
 import org.pnx.beacon.proxy.BeaconProxy;
 import org.pnx.beacon.proxy.config.BeaconConfig;
 import org.pnx.beacon.proxy.config.ConfigException;
+import org.pnx.beacon.proxy.link.PairingManager;
 import org.pnx.beacon.proxy.server.BackendServerImpl;
 import org.pnx.beacon.proxy.session.ProxiedPlayer;
 import org.pnx.beacon.proxy.util.Durations;
@@ -117,8 +118,7 @@ public final class BuiltinCommands {
                     : "§cNo pairing request §f" + args[1] + "§c. A request waits 30 seconds at most.");
             return;
         }
-        List<org.pnx.beacon.proxy.link.PairingManager.PendingRequest> requests =
-                List.copyOf(proxy.pairing().pendingRequests());
+        List<PairingManager.PendingRequest> requests = List.copyOf(proxy.pairing().pendingRequests());
         if (requests.isEmpty()) {
             source.sendMessage("§aNo pending pairing request.");
             return;

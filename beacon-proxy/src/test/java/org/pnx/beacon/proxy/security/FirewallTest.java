@@ -3,8 +3,10 @@ package org.pnx.beacon.proxy.security;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.pnx.beacon.proxy.config.BeaconConfig;
+import org.pnx.beacon.proxy.store.SqlDatabase;
 
 import java.net.InetAddress;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicLong;
@@ -98,5 +100,40 @@ class FirewallTest {
         assertEquals(1, reloaded.allowList().size());
         assertTrue(reloaded.disallow(office));
         assertFalse(reloaded.isAllowed(InetAddress.getByName("172.20.1.1")));
+    }
+
+    @Test
+    void withSqlStorageTheDatabaseWinsOverTheFile(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("firewall.json");
+        // A file-mode proxy leaves two bans and an allow range in firewall.json...
+        Firewall seeded = new Firewall(file);
+        seeded.banAddress(IpRange.parse("198.51.100.0/24").orElseThrow(), null, "stale", "Admin", false);
+        seeded.banPlayer("OldBot", "2535400000000002", null, "stale", "Admin");
+        seeded.allow(IpRange.parse("172.16.0.0/12").orElseThrow());
+
+        // ...then the proxy switches to SQL: the file bans are imported once and become rows.
+        SqlDatabase database = SqlDatabase.open(new BeaconConfig.Database("sqlite", "beacon-test.db",
+                "", 0, "", "", ""), dir);
+        assertTrue(database.enabled());
+        Firewall firewall = new Firewall(file, () -> 1_000_000L);
+        firewall.attachDatabase(database);
+        firewall.load();
+        assertEquals(2, firewall.bans().size());
+        assertEquals(2, database.read("beacon_bans").size());
+        assertEquals(1, firewall.allowList().size(), "the allow list stays in the file");
+
+        // The database is the source of truth: a ban lifted elsewhere (its row deleted, the stale
+        // JSON copy left behind) never comes back, and the file stops carrying the bans.
+        firewall.unbanQuietly("OldBot");
+        assertTrue(database.read("beacon_bans").keySet().stream().noneMatch(id -> id.contains("OldBot")));
+        assertFalse(Files.readString(file).contains("OldBot"));
+
+        Firewall staleFile = new Firewall(file);
+        staleFile.banPlayer("OldBot", "2535400000000002", null, "resurrection attempt", "Admin");
+        firewall.load();
+        assertEquals(1, firewall.bans().size(), "only the banned range, from the database");
+        assertTrue(firewall.unban("198.51.100.0/24"));
+        assertTrue(firewall.bans().isEmpty());
+        assertFalse(Files.readString(file).contains("198.51.100.0/24"));
     }
 }
