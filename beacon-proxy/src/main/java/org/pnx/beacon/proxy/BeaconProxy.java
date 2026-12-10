@@ -418,6 +418,11 @@ public final class BeaconProxy implements ProxyServer {
             ByteBuf advertisement = buildAdvertisement();
             if (advertisement != null) {
                 advertiser.apply(listeners, advertisement);
+                // The NXS provider lists the same entry: push it now rather than at the next heartbeat.
+                NetherNetListener nether = netherNet;
+                if (nether != null && nether.provider() != null) {
+                    nether.provider().refreshStatus();
+                }
             }
         }, ADVERTISEMENT_REFRESH, ADVERTISEMENT_REFRESH);
         scheduler.repeat(null, () -> {
@@ -450,7 +455,7 @@ public final class BeaconProxy implements ProxyServer {
     private void checkServers() {
         Duration timeout = Duration.ofMillis(config.healthCheck().timeoutMillis());
         for (BackendServerImpl server : servers.all()) {
-            pinger.ping(server.getInfo().address(), timeout).thenAccept(status -> {
+            pinger.ping(server.getInfo(), timeout).thenAccept(status -> {
                 ServerStatus previous = server.getStatus();
                 server.setStatus(status);
                 if (previous.state() != status.state()) {

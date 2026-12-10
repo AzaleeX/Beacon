@@ -397,7 +397,7 @@ public final class LinkServer implements Messenger {
         if (!settings.evacuateOnCrash() || server.getPlayers().isEmpty()) {
             return;
         }
-        proxy.pinger().ping(server.getInfo().address(), Duration.ofMillis(settings.timeoutMillis())).thenAccept(status -> {
+        proxy.pinger().ping(server.getInfo(), Duration.ofMillis(settings.timeoutMillis())).thenAccept(status -> {
             server.setStatus(status);
             if (status.state() == ServerStatus.State.OFFLINE && !isLinked(server)) {
                 LOGGER.warn("Server {} crashed: moving its {} player(s)", server.getName(), server.getPlayers().size());

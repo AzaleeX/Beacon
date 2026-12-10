@@ -1,6 +1,7 @@
 package org.pnx.beacon.proxy.config;
 
 import org.cloudburstmc.protocol.bedrock.data.PacketCompressionAlgorithm;
+import org.pnx.beacon.api.server.ServerTransport;
 
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -46,13 +47,49 @@ public record BeaconConfig(
     /**
      * The NetherNet (WebRTC) listener, alongside the RakNet one.
      *
-     * @param port       TCP port of the HTTP signaling endpoint, usually the listener port number:
-     *                   the UDP side of that port stays RakNet's, so there is no conflict
-     * @param webrtcPort UDP port shared by every WebRTC peer's media, next to the RakNet listener port
+     * @param port            TCP port of the HTTP signaling endpoint, usually the listener port number:
+     *                        the UDP side of that port stays RakNet's, so there is no conflict
+     * @param webrtcPort      UDP port shared by every WebRTC peer's media, next to the RakNet listener port
+     * @param signalingMode   how players find the network: Beacon's own HTTP endpoint, an NXS provider, or both
+     * @param trustedProxies  reverse proxies in front of signaling whose X-Forwarded-For header is believed
      */
     public record NetherNet(boolean enabled, int port, int webrtcPort, List<String> advertiseAddresses,
                             List<String> stunServers, List<String> iceServers, String identityDomain,
-                            int maxConnectionsPerAddress, int maxPendingJoins, Tls tls) {
+                            int maxConnectionsPerAddress, int maxPendingJoins, Tls tls,
+                            SignalingMode signalingMode, List<String> trustedProxies, Nxs nxs) {
+    }
+
+    /** Where NetherNet players come from. */
+    public enum SignalingMode {
+        /** Beacon serves the HTTP signaling endpoint on {@code nethernet.port} itself. */
+        BUILTIN,
+        /** Beacon registers with an NXS provider, which finds players and hands their connections over. */
+        NXS,
+        /** Both at once: players may arrive either way. */
+        HYBRID;
+
+        public boolean builtin() {
+            return this == BUILTIN || this == HYBRID;
+        }
+
+        public boolean nxs() {
+            return this == NXS || this == HYBRID;
+        }
+    }
+
+    /**
+     * Registration with an NXS (NetherNet external signaling) provider.
+     *
+     * @param token                bearer token, {@code file:path} to read it from a file, or empty to register
+     *                             anonymously
+     * @param endpoint             HTTPS origin of the provider
+     * @param assistedJoins        let the provider relay players that cannot reach webrtc-port directly
+     * @param connectionChecks     let the provider check from several regions that webrtc-port is reachable
+     * @param location             country / city / latitude / longitude, empty to let the provider estimate it
+     * @param deregisterOnShutdown forget the registration on shutdown, for data folders that do not survive
+     */
+    public record Nxs(String token, String endpoint, boolean assistedJoins, boolean connectionChecks,
+                      Map<String, String> location, boolean deregisterOnShutdown) {
     }
 
     /**
@@ -195,7 +232,8 @@ public record BeaconConfig(
     public record Listener(String host, int port, String motd, String subMotd, int maxPlayers) {
     }
 
-    public record ServerEntry(String name, InetSocketAddress address, boolean restricted) {
+    /** @param transport how Beacon connects to the server: RakNet, or NetherNet for recent BDS builds */
+    public record ServerEntry(String name, InetSocketAddress address, boolean restricted, ServerTransport transport) {
     }
 
     /**

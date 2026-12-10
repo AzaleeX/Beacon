@@ -23,7 +23,9 @@ import org.slf4j.LoggerFactory;
 import tel.schich.libdatachannel.PeerConnectionConfiguration;
 
 import java.io.IOException;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.UnknownHostException;
 import java.net.URI;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
@@ -36,6 +38,9 @@ import java.util.List;
  * recent client reach the network at one address; the port forward serves both transports at once.
  * Media (WebRTC over DTLS) needs its own UDP port because RakNet holds the UDP side of the listener
  * port: see {@code nethernet.webrtc-port}.
+ * <p>
+ * With {@code signaling-mode: nxs} or {@code hybrid}, an {@link NxsProvider} also registers the network
+ * with an external signaling provider, which sends players straight to {@code webrtc-port}.
  * <p>
  * The server keeps its operator identity in {@code nethernet-identity.pem}, created on first start;
  * players pin its public key when their client asks if they trust the network, so the file must not
@@ -55,6 +60,7 @@ public final class NetherNetListener {
 
     private OperatorIdentity identity;
     private Channel channel;
+    private NxsProvider provider;
     private volatile boolean running;
 
     public NetherNetListener(BeaconProxy proxy, EventLoopGroup group, ConnectionListener connectionListener) {
@@ -74,6 +80,8 @@ public final class NetherNetListener {
 
     private void startUnchecked() {
         BeaconConfig.NetherNet settings = proxy.config().netherNet();
+        BeaconConfig.SignalingMode mode = settings.signalingMode();
+        BeaconConfig.Listener listener = proxy.config().listener();
 
         NetherNetLogging.setNativeLogLevel("WARN");
         try {
@@ -87,9 +95,32 @@ public final class NetherNetListener {
         LOGGER.info("NetherNet identifies this network to players as '{}', with its identity key in {}",
                 settings.identityDomain(), proxy.getDataDirectory().resolve("nethernet-identity.pem"));
 
+        if (mode.nxs()) {
+            NxsProvider nxs = new NxsProvider(proxy, group, connectionListener);
+            try {
+                nxs.start(listener.host(), settings.webrtcPort());
+                this.provider = nxs;
+                LOGGER.info("NetherNet registers with the NXS provider {}, with WebRTC media on udp/{}",
+                        settings.nxs().endpoint(), settings.webrtcPort());
+            } catch (Exception e) {
+                nxs.close();
+                if (mode == BeaconConfig.SignalingMode.NXS) {
+                    fail(e);
+                    return;
+                }
+                LOGGER.error("Could not register with the NXS provider ({}); players only arrive through "
+                        + "built-in signaling", NxsProvider.failureMessage(e));
+                LOGGER.debug("NXS startup failure", e);
+            }
+        }
+        if (!mode.builtin()) {
+            this.running = provider != null;
+            return;
+        }
+
         NetherNetHTTPServerSignaling.Builder builder = new NetherNetHTTPServerSignaling.Builder()
                 .setIdentity(identity)
-                // RakNet holds the UDP side of the listener port, so ICE gathers on webrtc-port.
+                // RakNet holds the UDP side of the listener port, so ICE runs on webrtc-port instead.
                 .setIceOnLocalPort(false)
                 .setTokenTrust(TokenTrust.MINECRAFT_AUTH)
                 .setMaxConnectionsPerAddress(settings.maxConnectionsPerAddress())
@@ -97,17 +128,22 @@ public final class NetherNetListener {
                 .setMotdProvider((host, remoteAddress, client) -> pong(host))
                 // Refused here rather than at login, so the client goes back to the server list at once.
                 .setPlayerFilter((host, player) -> proxy.isShuttingDown() ? JoinRefusal.ERROR : null);
+        if (!settings.trustedProxies().isEmpty()) {
+            builder.setForwardedForProxies(settings.trustedProxies());
+        }
+        List<String> advertised = advertisedAddresses(settings, listener.host());
         // STUN discovery and advertised addresses cannot both be set; a configured address makes
         // STUN unnecessary anyway.
-        if (!settings.advertiseAddresses().isEmpty()) {
-            builder.setAdvertisedAddresses(settings.advertiseAddresses());
+        if (!advertised.isEmpty()) {
+            builder.setAdvertisedAddresses(advertised);
         } else if (!settings.stunServers().isEmpty()) {
             builder.setStunServers(settings.stunServers());
         }
         if (settings.tls().certificate() != null) {
             Path directory = proxy.getDataDirectory();
             builder.setHttpsPem(directory.resolve(settings.tls().certificate()).toFile(),
-                    directory.resolve(settings.tls().key()).toFile(), settings.tls().password());
+                    directory.resolve(settings.tls().key()).toFile(),
+                    settings.tls().password().isEmpty() ? null : settings.tls().password());
         }
 
         ServerBootstrap bootstrap = new ServerBootstrap()
@@ -115,6 +151,10 @@ public final class NetherNetListener {
                 .channelFactory(NetherNetChannelFactory.server(builder.build()))
                 .option(NetherChannelOption.NETHER_SERVER_RTC_HANDSHAKE_TIMEOUT_SECONDS,
                         RTC_HANDSHAKE_TIMEOUT_SECONDS)
+                // One UDP socket for the media of every peer, on the port the operator forwarded.
+                // Without it ICE gathers on ephemeral ports, which no port forward covers.
+                .option(NetherChannelOption.NETHER_SERVER_ICE_ADDRESS,
+                        new InetSocketAddress(listener.host(), settings.webrtcPort()))
                 .childHandler(new BedrockChannelSetup(true, "player/", BedrockCompat.CODEC, BedrockCompat.CODEC,
                         connectionListener));
         if (!settings.iceServers().isEmpty()) {
@@ -125,20 +165,46 @@ public final class NetherNetListener {
             }
         }
 
-        BeaconConfig.Listener listener = proxy.config().listener();
         InetSocketAddress address = new InetSocketAddress(listener.host(), settings.port());
         try {
             this.channel = bootstrap.bind(address).syncUninterruptibly().channel();
         } catch (RuntimeException e) {
+            if (provider != null) {
+                // Hybrid: the provider still brings players in.
+                LOGGER.error("NetherNet signaling could not bind tcp/{}: {}. Players only arrive through NXS",
+                        settings.port(), e.getMessage());
+                this.running = true;
+                return;
+            }
             fail(e);
             return;
         }
 
-        int webrtcPort = settings.webrtcPort();
         String scheme = settings.tls().certificate() == null ? "http" : "https and http";
         this.running = true;
         LOGGER.info("NetherNet signaling listening on tcp/{} over {}, with WebRTC media on udp/{}",
-                settings.port(), scheme, webrtcPort <= 0 ? "the signaling port" : webrtcPort);
+                settings.port(), scheme, settings.webrtcPort());
+    }
+
+    /**
+     * The addresses put in the answers. WebRTC gathers a candidate on every interface it sees, container
+     * and overlay networks included; each unreachable one costs the client a round of checks. A listener
+     * bound to one address therefore announces only that one, unless STUN discovery runs (the transport
+     * takes no list next to STUN servers) or addresses are configured.
+     */
+    static List<String> advertisedAddresses(BeaconConfig.NetherNet settings, String bindHost) {
+        if (!settings.advertiseAddresses().isEmpty()) {
+            return settings.advertiseAddresses();
+        }
+        if (!settings.stunServers().isEmpty() || bindHost == null || bindHost.isBlank()) {
+            return List.of();
+        }
+        try {
+            InetAddress bound = InetAddress.getByName(bindHost);
+            return bound.isAnyLocalAddress() ? List.of() : List.of(bound.getHostAddress());
+        } catch (UnknownHostException e) {
+            return List.of();
+        }
     }
 
     private void fail(Throwable cause) {
@@ -193,6 +259,11 @@ public final class NetherNetListener {
     }
 
     private void close() {
+        NxsProvider nxs = this.provider;
+        if (nxs != null) {
+            nxs.close();
+            this.provider = null;
+        }
         // Closing the server channel is enough: NetherNetServerChannel.doClose stops the signaling
         // server it was bound with itself.
         Channel channel = this.channel;
@@ -204,5 +275,10 @@ public final class NetherNetListener {
 
     public boolean isRunning() {
         return running;
+    }
+
+    /** The NXS registration, or null outside the nxs and hybrid modes or when it failed. */
+    public NxsProvider provider() {
+        return provider;
     }
 }

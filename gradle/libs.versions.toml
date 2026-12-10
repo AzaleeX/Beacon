@@ -4,8 +4,8 @@ bedrock-protocol = "3.0.0.Beta7-Debug-SNAPSHOT"
 raknet = "2.0.0.CR4-20260922.202324-5"
 # The NetherNet (WebRTC) transport lives on the "nethernet" branch of CloudburstMC/Network, published
 # as snapshot builds. Bundles native libdatachannel through the accompanying arch-detect artifact.
-nethernet = "2.0.0.CR6-SNAPSHOT"
-libdatachannel = "0.24.6.0-20261022.190039-8"
+nethernet = "2.0.0.CR6-20261203.181844-28"
+libdatachannel = "0.24.6.0-20261201.112142-16"
 netty = "4.2.19.Final"
 powernukkitx = "3.0.5-SNAPSHOT"
 sqlite-jdbc = "3.47.1.0"
@@ -24,6 +24,7 @@ shadow = "9.6.1"
 bedrock-connection = { module = "org.powernukkitx.protocol:bedrock-connection", version.ref = "bedrock-protocol" }
 raknet = { module = "org.cloudburstmc.netty:netty-transport-raknet", version.ref = "raknet" }
 nethernet = { module = "org.cloudburstmc.netty:netty-transport-nethernet", version.ref = "nethernet" }
+netty-external-signaling = { module = "org.cloudburstmc.netty:netty-external-signaling", version.ref = "nethernet" }
 libdatachannel = { module = "dev.opencollab:libdatachannel-java-arch-detect", version.ref = "libdatachannel" }
 netty-bom = { module = "io.netty:netty-bom", version.ref = "netty" }
 netty-handler = { module = "io.netty:netty-handler", version.ref = "netty" }

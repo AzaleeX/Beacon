@@ -1,6 +1,7 @@
 package org.pnx.beacon.proxy.network;
 
 import io.netty.channel.Channel;
+import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelInitializer;
 import io.netty.channel.ChannelPipeline;
 import org.cloudburstmc.netty.channel.raknet.RakChannel;
@@ -17,6 +18,7 @@ import org.cloudburstmc.protocol.bedrock.netty.codec.packet.BedrockPacketCodec_v
 import org.cloudburstmc.protocol.bedrock.netty.initializer.BedrockChannelInitializer;
 
 import java.util.Objects;
+import java.util.function.Function;
 
 /**
  * Builds the Bedrock pipeline on a RakNet or NetherNet channel: frame id (RakNet only), (encryption,)
@@ -47,6 +49,7 @@ public final class BedrockChannelSetup extends ChannelInitializer<Channel> {
     private final BedrockCodec fullCodec;
     private final BedrockCodec inboundCodec;
     private final ConnectionListener listener;
+    private final Function<Channel, ChannelHandler> extraHandler;
 
     /**
      * @param towardsPlayers true for the listener players connect to, false for connections Beacon opens
@@ -54,6 +57,17 @@ public final class BedrockChannelSetup extends ChannelInitializer<Channel> {
      */
     public BedrockChannelSetup(boolean towardsPlayers, String labelPrefix, BedrockCodec fullCodec,
                                BedrockCodec inboundCodec, ConnectionListener listener) {
+        this(towardsPlayers, labelPrefix, fullCodec, inboundCodec, listener, null);
+    }
+
+    /**
+     * @param extraHandler builds, per channel, a handler placed between the packet codec and the
+     *                     connection (it sees decoded packets both ways), or returns null for none
+     */
+    public BedrockChannelSetup(boolean towardsPlayers, String labelPrefix, BedrockCodec fullCodec,
+                               BedrockCodec inboundCodec, ConnectionListener listener,
+                               Function<Channel, ChannelHandler> extraHandler) {
+        this.extraHandler = extraHandler;
         this.direction = towardsPlayers ? PacketDirection.CLIENT_BOUND : PacketDirection.SERVER_BOUND;
         this.labelPrefix = labelPrefix;
         this.fullCodec = Objects.requireNonNull(fullCodec);
@@ -78,6 +92,13 @@ public final class BedrockChannelSetup extends ChannelInitializer<Channel> {
                 .addLast(BedrockPacketCodec.NAME, packetCodec);
         if (raknet) {
             pipeline.addBefore(CompressionCodec.NAME, FrameIdCodec.NAME, FRAME_CODEC);
+        }
+
+        if (extraHandler != null) {
+            ChannelHandler extra = extraHandler.apply(channel);
+            if (extra != null) {
+                pipeline.addLast(extra);
+            }
         }
 
         BedrockConnection connection = new BedrockConnection(channel, labelPrefix + channel.remoteAddress(), fullCodec);

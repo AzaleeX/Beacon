@@ -117,6 +117,11 @@ public final class ProtocolCodecs {
         return KNOWN.getLast();
     }
 
+    /** Every protocol version with a codec of its own, oldest first. */
+    public java.util.List<Integer> protocolVersions() {
+        return KNOWN.stream().map(BedrockCodec::getProtocolVersion).distinct().sorted().toList();
+    }
+
     public int[] raknetVersions() {
         return KNOWN.stream().mapToInt(BedrockCodec::getRaknetProtocolVersion).distinct().toArray();
     }

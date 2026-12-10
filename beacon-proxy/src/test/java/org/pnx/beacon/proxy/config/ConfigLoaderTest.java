@@ -36,6 +36,72 @@ class ConfigLoaderTest {
     }
 
     @Test
+    void netherNetSignalingModesNxsAndBackendTransportAreParsed() throws Exception {
+        String yaml = """
+                servers:
+                  lobby:
+                    address: "127.0.0.1:19133"
+                  bds:
+                    address: "127.0.0.1:19140"
+                    transport: nethernet
+                try: [lobby]
+                forwarding:
+                  mode: none
+                nethernet:
+                  signaling-mode: hybrid
+                  trusted-proxies: ["10.0.0.0/8"]
+                  nxs:
+                    token: "file:secrets/nxs"
+                    assisted-joins: true
+                    location: { country: "FR", city: "" }
+                """;
+        BeaconConfig config = ConfigLoader.parse(new StringReader(yaml), "config.yml");
+        BeaconConfig.NetherNet nether = config.netherNet();
+        assertEquals(BeaconConfig.SignalingMode.HYBRID, nether.signalingMode());
+        assertTrue(nether.signalingMode().builtin() && nether.signalingMode().nxs());
+        assertEquals(java.util.List.of("10.0.0.0/8"), nether.trustedProxies());
+        assertEquals("file:secrets/nxs", nether.nxs().token());
+        assertEquals("https://agent.warden.cloud", nether.nxs().endpoint());
+        assertTrue(nether.nxs().assistedJoins());
+        assertTrue(nether.nxs().connectionChecks());
+        assertEquals(java.util.Map.of("country", "FR"), nether.nxs().location(), "blank entries are dropped");
+        assertEquals(org.pnx.beacon.api.server.ServerTransport.RAKNET, config.servers().get("lobby").transport());
+        assertEquals(org.pnx.beacon.api.server.ServerTransport.NETHERNET, config.servers().get("bds").transport());
+
+        BeaconConfig defaults = ConfigLoader.parse(new StringReader("""
+                servers:
+                  lobby:
+                    address: "127.0.0.1:19133"
+                try: [lobby]
+                forwarding:
+                  mode: none
+                """), "config.yml");
+        assertEquals(BeaconConfig.SignalingMode.BUILTIN, defaults.netherNet().signalingMode());
+
+        String bad = """
+                listener:
+                  port: 19132
+                servers:
+                  lobby:
+                    address: "127.0.0.1:19133"
+                    transport: quic
+                try: [lobby]
+                forwarding:
+                  mode: none
+                nethernet:
+                  webrtc-port: 19132
+                  signaling-mode: cloud
+                  nxs:
+                    endpoint: "http://example.com"
+                """;
+        ConfigException error = assertThrows(ConfigException.class,
+                () -> ConfigLoader.parse(new StringReader(bad), "config.yml"));
+        assertTrue(error.getMessage().contains("servers.lobby.transport"), error.getMessage());
+        assertTrue(error.getMessage().contains("nethernet.webrtc-port"), error.getMessage());
+        assertTrue(error.getMessage().contains("nethernet.signaling-mode"), error.getMessage());
+    }
+
+    @Test
     void databaseAndPerGroupMotdsAreParsedAndValidated() throws Exception {
         String yaml = """
                 servers:

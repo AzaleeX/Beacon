@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Verify, test and build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Validate Gradle wrapper
+        uses: gradle/actions/wrapper-validation@v4
+
+      - name: Set up Java 25
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+
+      - name: Compile, test and build all modules
+        run: ./gradlew build --no-daemon --stacktrace
+
+      - name: Check the release jars
+        run: |
+          test -s beacon-proxy/build/libs/Beacon.jar
+          test -s beacon-pnx/build/libs/Beacon-PNX.jar
+          unzip -l beacon-proxy/build/libs/Beacon.jar config.yml > /dev/null
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: '**/build/reports/tests/'
+          retention-days: 7
+
+      - name: Upload jars
+        uses: actions/upload-artifact@v4
+        with:
+          name: beacon-${{ github.sha }}
+          path: |
+            beacon-proxy/build/libs/Beacon.jar
+            beacon-pnx/build/libs/Beacon-PNX.jar
+          retention-days: 14

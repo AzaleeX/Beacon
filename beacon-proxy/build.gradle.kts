@@ -23,6 +23,8 @@ dependencies {
     implementation(libs.bedrock.connection)
     implementation(libs.raknet)
     implementation(libs.nethernet)
+    // NXS: an external signaling provider finds players and hands their connections to this proxy.
+    implementation(libs.netty.external.signaling)
     implementation(libs.libdatachannel)
     implementation(libs.netty.handler)
     implementation(libs.netty.codec.http)

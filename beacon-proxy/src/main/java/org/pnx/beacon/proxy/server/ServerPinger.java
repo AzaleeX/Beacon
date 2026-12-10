@@ -1,6 +1,11 @@
 package org.pnx.beacon.proxy.server;
 
+import org.cloudburstmc.netty.channel.nethernet.signaling.HttpSignalingSettings;
+import org.cloudburstmc.netty.channel.nethernet.signaling.NetherNetHTTPClientSignaling;
+import org.cloudburstmc.netty.channel.nethernet.signaling.PongData;
+import org.pnx.beacon.api.server.ServerInfo;
 import org.pnx.beacon.api.server.ServerStatus;
+import org.pnx.beacon.api.server.ServerTransport;
 
 import java.io.IOException;
 import java.net.DatagramPacket;
@@ -14,6 +19,7 @@ import java.util.Arrays;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Pings servers with a RakNet unconnected ping, the same request the game's server list sends. Cheap for
@@ -36,7 +42,50 @@ public final class ServerPinger {
         this.executor = executor;
     }
 
-    /** Completes with ONLINE or OFFLINE status; never completes exceptionally. */
+    /**
+     * Pings {@code server} the way it is reached: a RakNet ping, or for a NetherNet server a probe of its
+     * HTTP signaling endpoint. Completes with ONLINE or OFFLINE status; never completes exceptionally.
+     */
+    public CompletableFuture<ServerStatus> ping(ServerInfo server, Duration timeout) {
+        if (server.transport() == ServerTransport.NETHERNET) {
+            return probeNetherNet(server.address(), timeout);
+        }
+        return ping(server.address(), timeout);
+    }
+
+    /**
+     * Asks the server's signaling endpoint (HTTPS first, then HTTP) whether it serves NetherNet. Vanilla
+     * BDS answers without a status, so player counts stay unknown there.
+     */
+    CompletableFuture<ServerStatus> probeNetherNet(InetSocketAddress address, Duration timeout) {
+        InetSocketAddress target = address.isUnresolved()
+                ? new InetSocketAddress(address.getHostString(), address.getPort())
+                : address;
+        if (target.isUnresolved()) {
+            return CompletableFuture.completedFuture(offline());
+        }
+        long sentAt = System.currentTimeMillis();
+        try {
+            return NetherNetHTTPClientSignaling.probe(target, HttpSignalingSettings.DEFAULT)
+                    .orTimeout(timeout.toMillis(), TimeUnit.MILLISECONDS)
+                    .thenApply(probe -> online(probe.motd(), sentAt))
+                    .exceptionally(t -> offline());
+        } catch (RuntimeException e) {
+            return CompletableFuture.completedFuture(offline());
+        }
+    }
+
+    static ServerStatus online(PongData motd, long sentAt) {
+        long now = System.currentTimeMillis();
+        long latency = Math.max(0, now - sentAt);
+        if (motd == null) {
+            return new ServerStatus(ServerStatus.State.ONLINE, latency, -1, -1, "", now);
+        }
+        return new ServerStatus(ServerStatus.State.ONLINE, latency, motd.playerCount(), motd.maxPlayerCount(),
+                motd.serverName() == null ? "" : motd.serverName(), now);
+    }
+
+    /** RakNet ping. Completes with ONLINE or OFFLINE status; never completes exceptionally. */
     public CompletableFuture<ServerStatus> ping(InetSocketAddress address, Duration timeout) {
         return CompletableFuture.supplyAsync(() -> pingBlocking(address, timeout), executor)
                 .exceptionally(t -> offline());
@@ -112,7 +161,7 @@ public final class ServerPinger {
         }
     }
 
-    private static ServerStatus offline() {
+    static ServerStatus offline() {
         return new ServerStatus(ServerStatus.State.OFFLINE, -1, -1, -1, "", System.currentTimeMillis());
     }
 }

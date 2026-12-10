@@ -91,7 +91,7 @@ public final class ServerRegistry {
      */
     public synchronized void apply(BeaconConfig config) {
         for (BeaconConfig.ServerEntry entry : config.servers().values()) {
-            ServerInfo info = new ServerInfo(entry.name(), entry.address(), entry.restricted());
+            ServerInfo info = new ServerInfo(entry.name(), entry.address(), entry.restricted(), entry.transport());
             Optional<BackendServerImpl> existing = get(entry.name());
             if (existing.isPresent()) {
                 if (!existing.get().getInfo().equals(info)) {

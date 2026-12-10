@@ -28,6 +28,9 @@ servers:
     address: "127.0.0.1:19133"
     # When true, players need the permission beacon.server.<name> to join this server.
     restricted: false
+    # How Beacon connects to it: raknet (every server software) or nethernet (WebRTC, Bedrock
+    # Dedicated Server 1.26.60+; the address is then its signaling port, TCP).
+    transport: raknet
 
 # Groups of servers that do the same job (several lobbies, several game servers...). A group name can
 # be used anywhere a server name can: "try", "fallback.servers", "forced-hosts" and /server.
@@ -305,6 +308,33 @@ nethernet:
   tls.certificate: ""
   tls.key: ""
   tls.password: ""
+  # Reverse proxies (an HTTP load balancer, nginx...) in front of the signaling port, as addresses or
+  # CIDR ranges such as "10.0.0.0/8": their X-Forwarded-For header is trusted for the player's
+  # address, and the per-address limit does not apply to them. List every proxy of a chain.
+  trusted-proxies: []
+  # How players find the network over NetherNet:
+  #   builtin - Beacon serves the signaling endpoint on "port" above (default).
+  #   nxs     - Beacon registers with an NXS (external signaling) provider, which finds players and
+  #             hands their connection over on webrtc-port. Nothing listens on the TCP port.
+  #   hybrid  - both, so players arrive either way.
+  signaling-mode: builtin
+  # The NXS provider, used in the nxs and hybrid modes. The registration is kept in
+  # "nethernet/provider-state": keep that folder, or every start registers a new network.
+  nxs:
+    # Bearer token from the provider, or "file:secrets/nxs-token" to read it from a file. Empty
+    # registers anonymously.
+    token: ""
+    endpoint: "https://agent.warden.cloud"
+    # Let the provider help players that cannot reach webrtc-port directly (NAT without port forward).
+    assisted-joins: false
+    # Let the provider check from several regions that webrtc-port is reachable.
+    connection-checks: true
+    # Where this network is: country (two-letter code), city, latitude, longitude. Empty lets the
+    # provider estimate it. Example: { country: "FR", city: "Paris" }
+    location: {}
+    # Remove the registration on shutdown. Turn on when the data folder does not survive a restart
+    # (a container without a volume), or each start adds a new network at the provider.
+    deregister-on-shutdown: false
 
 pairing:
   # With no secret set, Beacon-PNX asks this proxy for one ("pairing"). A request from a server on

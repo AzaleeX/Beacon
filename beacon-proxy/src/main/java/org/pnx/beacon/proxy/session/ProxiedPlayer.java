@@ -62,8 +62,11 @@ import org.pnx.beacon.api.event.player.ServerConnectedEvent;
 import org.pnx.beacon.api.event.player.ServerPreConnectEvent;
 import org.pnx.beacon.api.player.ConnectResult;
 import org.pnx.beacon.api.player.Player;
+import org.cloudburstmc.netty.util.nethernet.OperatorIdentity;
+import org.jose4j.lang.JoseException;
 import org.pnx.beacon.api.server.BackendServer;
 import org.pnx.beacon.api.server.ServerStatus;
+import org.pnx.beacon.api.server.ServerTransport;
 import org.pnx.beacon.proxy.BeaconProxy;
 import org.pnx.beacon.proxy.auth.Identity;
 import org.pnx.beacon.proxy.command.CommandTree;
@@ -76,6 +79,7 @@ import org.pnx.beacon.proxy.server.Router;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.security.KeyPair;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.UnknownHostException;
@@ -256,11 +260,32 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
         }, loop);
     }
 
+    /**
+     * What a NetherNet connection to {@code server} presents for this player: the key the forged login is
+     * signed with (the server refuses a login whose key the connection does not present), in a token
+     * naming the player. Null for RakNet servers, or if the token cannot be signed.
+     */
+    private OperatorIdentity netherIdentityFor(BackendServerImpl server) {
+        if (server.getInfo().transport() != ServerTransport.NETHERNET) {
+            return null;
+        }
+        try {
+            KeyPair keys = proxy.forger().keyPair();
+            String domain = proxy.config().netherNet().identityDomain();
+            return new OperatorIdentity(keys.getPrivate(), keys.getPublic(), null, domain)
+                    .forPlayer(identity.xuid() == null ? "" : identity.xuid(), identity.name());
+        } catch (JoseException e) {
+            LOGGER.warn("Cannot sign the NetherNet identity of {} for {}: {}", identity.name(), server.getName(),
+                    e.getMessage());
+            return null;
+        }
+    }
+
     private BackendConnection openBackend(BackendServerImpl server) {
         BeaconConfig config = proxy.config();
         backend = BackendConnection.open(server, codecs,
                 proxy.forger().forge(identity, codecs.protocolVersion(), address, config.forwarding()),
-                proxy.forger().keyPair().getPrivate(), loop, proxy.transport(),
+                proxy.forger().keyPair().getPrivate(), netherIdentityFor(server), loop, proxy.transport(),
                 config.network().connectTimeoutMillis(), this);
         return backend;
     }
@@ -305,7 +330,7 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
     /** Checks the target answers before sending the player away, so nobody is sent to a dead server. */
     private void switchWhenReachable(BackendServerImpl target, String notice, CompletableFuture<ConnectResult> result) {
         BeaconConfig config = proxy.config();
-        proxy.pinger().ping(target.getInfo().address(), Duration.ofMillis(config.healthCheck().timeoutMillis()))
+        proxy.pinger().ping(target.getInfo(), Duration.ofMillis(config.healthCheck().timeoutMillis()))
                 .thenAcceptAsync(status -> {
                     target.setStatus(status);
                     if (!connected) {
@@ -830,7 +855,7 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
             BeaconConfig config = proxy.config();
             this.connection = BackendConnection.open(target, codecs,
                     proxy.forger().forge(identity, codecs.protocolVersion(), address, config.forwarding()),
-                    proxy.forger().keyPair().getPrivate(), loop, proxy.transport(),
+                    proxy.forger().keyPair().getPrivate(), netherIdentityFor(target), loop, proxy.transport(),
                     config.network().connectTimeoutMillis(), ProxiedPlayer.this);
             this.timeout = loop.schedule(() -> fail("timed out"), config.transfer().fastTimeoutSeconds(), TimeUnit.SECONDS);
             connection.ready().whenComplete((ignored, error) -> {

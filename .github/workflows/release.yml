@@ -1,4 +1,4 @@
-name: Draft release
+name: Release
 
 on:
   push:
@@ -16,10 +16,14 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   release:
     if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
-    name: Build and create release draft
+    name: Verify, build and draft the release
     runs-on: ubuntu-latest
     steps:
       - name: Checkout release revision
@@ -28,11 +32,14 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
 
+      - name: Validate Gradle wrapper
+        uses: gradle/actions/wrapper-validation@v4
+
       - name: Set up Java 25
         uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: "25"
+          java-version: '25'
           cache: gradle
 
       - name: Validate version and prepare tag
@@ -50,39 +57,80 @@ jobs:
           fi
 
           if [[ ! "$tag_name" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "The release tag must match vMAJOR.MINOR.PATCH, for example v1.2.3."
+            echo "::error::The release tag must match vMAJOR.MINOR.PATCH, for example v1.2.3."
             exit 1
           fi
-
-          version="${tag_name#v}"
-          echo "tag_name=$tag_name" >> "$GITHUB_OUTPUT"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "target_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
           if git show-ref --verify --quiet "refs/tags/$tag_name"; then
             tag_commit="$(git rev-list -n 1 "$tag_name")"
             if [[ "$tag_commit" != "$GITHUB_SHA" ]]; then
-              echo "The tag $tag_name already exists on a different commit."
+              echo "::error::The tag $tag_name already exists on a different commit."
               exit 1
             fi
           fi
 
-      - name: Build and test all modules
-        run: ./gradlew build --no-daemon "-PbeaconVersion=${{ steps.release.outputs.version }}"
+          previous="$(git describe --tags --abbrev=0 --match 'v*' "$GITHUB_SHA^" 2>/dev/null || true)"
+          echo "tag_name=$tag_name" >> "$GITHUB_OUTPUT"
+          echo "version=${tag_name#v}" >> "$GITHUB_OUTPUT"
+          echo "previous_tag=$previous" >> "$GITHUB_OUTPUT"
+          echo "target_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-      - name: Create GitHub draft with generated release notes
+      - name: Compile, test and build all modules
+        run: ./gradlew build --no-daemon --stacktrace "-PbeaconVersion=${{ steps.release.outputs.version }}"
+
+      - name: Collect assets and checksums
+        env:
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp beacon-proxy/build/libs/Beacon.jar dist/
+          cp beacon-pnx/build/libs/Beacon-PNX.jar dist/
+          cp "beacon-api/build/libs/beacon-api-${RELEASE_VERSION}.jar" dist/
+          (cd dist && sha256sum *.jar > SHA256SUMS)
+          cat dist/SHA256SUMS
+
+      - name: Write the release notes
         env:
           GH_TOKEN: ${{ github.token }}
           TAG_NAME: ${{ steps.release.outputs.tag_name }}
           RELEASE_VERSION: ${{ steps.release.outputs.version }}
+          PREVIOUS_TAG: ${{ steps.release.outputs.previous_tag }}
           TARGET_SHA: ${{ steps.release.outputs.target_sha }}
+        shell: bash
         run: |
-          gh release create "$TAG_NAME" \
-            beacon-proxy/build/libs/Beacon.jar \
-            beacon-pnx/build/libs/Beacon-PNX.jar \
-            "beacon-api/build/libs/beacon-api-${RELEASE_VERSION}.jar" \
-            --draft \
-            --generate-notes \
+          # Supported Bedrock versions, as the README states them on its "Current version" line.
+          bedrock="$(grep -m1 -o 'Bedrock \*\*[^*]*\*\*' README.md | sed 's/\*//g; s/^Bedrock //' || true)"
+          previous="${PREVIOUS_TAG:-first release}"
+          sed -e "s|{{VERSION}}|${RELEASE_VERSION}|g" \
+              -e "s|{{JAVA}}|25 or newer|g" \
+              -e "s|{{BEDROCK}}|${bedrock:-see the README}|g" \
+              -e "s|{{PREVIOUS_TAG}}|${previous}|g" \
+              .github/RELEASE_TEMPLATE.md > notes.md
+
+          # The change list, grouped by the categories of .github/release.yml.
+          args=(-f tag_name="$TAG_NAME" -f target_commitish="$TARGET_SHA")
+          if [[ -n "$PREVIOUS_TAG" ]]; then
+            args+=(-f previous_tag_name="$PREVIOUS_TAG")
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" "${args[@]}" --jq .body >> notes.md
+          cat notes.md
+
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ steps.release.outputs.tag_name }}
+          TARGET_SHA: ${{ steps.release.outputs.target_sha }}
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+        shell: bash
+        run: |
+          prerelease=()
+          if [[ "$RELEASE_VERSION" == *-* ]]; then
+            prerelease=(--prerelease)
+          fi
+          gh release create "$TAG_NAME" dist/* \
+            --draft "${prerelease[@]}" \
+            --notes-file notes.md \
             --target "$TARGET_SHA" \
             --title "Beacon ${TAG_NAME}"
 
@@ -112,17 +160,25 @@ jobs:
           base_version="${base_version%-SNAPSHOT}"
 
           if [[ ! "$base_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "The base project version must be MAJOR.MINOR.PATCH; got '$base_version'."
+            echo "::error::The base project version must be MAJOR.MINOR.PATCH; got '$base_version'."
             exit 1
           fi
 
-          version="${base_version}-dev.${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
-          tag_name="dev-${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "tag_name=$tag_name" >> "$GITHUB_OUTPUT"
+          echo "version=${base_version}-dev.${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
+          echo "tag_name=dev-${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
 
       - name: Build and test all modules
         run: ./gradlew build --no-daemon "-PbeaconVersion=${{ steps.dev.outputs.version }}"
+
+      - name: Collect assets and checksums
+        env:
+          RELEASE_VERSION: ${{ steps.dev.outputs.version }}
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp beacon-proxy/build/libs/Beacon.jar beacon-pnx/build/libs/Beacon-PNX.jar dist/
+          cp "beacon-api/build/libs/beacon-api-${RELEASE_VERSION}.jar" dist/
+          (cd dist && sha256sum *.jar > SHA256SUMS)
 
       - name: Create GitHub development pre-release with generated notes
         env:
@@ -130,10 +186,7 @@ jobs:
           TAG_NAME: ${{ steps.dev.outputs.tag_name }}
           RELEASE_VERSION: ${{ steps.dev.outputs.version }}
         run: |
-          gh release create "$TAG_NAME" \
-            beacon-proxy/build/libs/Beacon.jar \
-            beacon-pnx/build/libs/Beacon-PNX.jar \
-            "beacon-api/build/libs/beacon-api-${RELEASE_VERSION}.jar" \
+          gh release create "$TAG_NAME" dist/* \
             --prerelease \
             --generate-notes \
             --target "$GITHUB_SHA" \

@@ -1,10 +1,15 @@
 package org.pnx.beacon.proxy.session;
 
 import io.netty.bootstrap.Bootstrap;
+import io.netty.channel.ChannelFuture;
 import io.netty.channel.EventLoop;
 import io.netty.util.concurrent.ScheduledFuture;
+import org.cloudburstmc.netty.channel.nethernet.NetherNetChannelFactory;
+import org.cloudburstmc.netty.channel.nethernet.config.NetherChannelOption;
+import org.cloudburstmc.netty.channel.nethernet.signaling.NetherNetHTTPClientSignaling;
 import org.cloudburstmc.netty.channel.raknet.RakChannelFactory;
 import org.cloudburstmc.netty.channel.raknet.config.RakChannelOption;
+import org.cloudburstmc.netty.util.nethernet.OperatorIdentity;
 import org.cloudburstmc.protocol.bedrock.data.PlayStatus;
 import org.cloudburstmc.protocol.bedrock.netty.BedrockPacketWrapper;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
@@ -16,6 +21,7 @@ import org.cloudburstmc.protocol.bedrock.packet.PlayStatusPacket;
 import org.cloudburstmc.protocol.bedrock.packet.RequestNetworkSettingsPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ServerToClientHandshakePacket;
 import org.cloudburstmc.protocol.bedrock.packet.TransferPacket;
+import org.pnx.beacon.api.server.ServerTransport;
 import org.pnx.beacon.proxy.auth.Crypto;
 import org.pnx.beacon.proxy.network.BedrockChannelSetup;
 import org.pnx.beacon.proxy.network.BedrockConnection;
@@ -83,6 +89,7 @@ public final class BackendConnection implements PacketHandler {
     private final ProtocolCodecs.Codecs codecs;
     private final LoginPacket login;
     private final PrivateKey loginKey;
+    private final OperatorIdentity netherIdentity;
     private final EventLoop eventLoop;
     private final Listener listener;
     private final CompletableFuture<Void> ready = new CompletableFuture<>();
@@ -91,11 +98,13 @@ public final class BackendConnection implements PacketHandler {
     private ScheduledFuture<?> loginTimeout;
 
     private BackendConnection(BackendServerImpl server, ProtocolCodecs.Codecs codecs, LoginPacket login,
-                              PrivateKey loginKey, EventLoop eventLoop, Listener listener) {
+                              PrivateKey loginKey, OperatorIdentity netherIdentity, EventLoop eventLoop,
+                              Listener listener) {
         this.server = server;
         this.codecs = codecs;
         this.login = login;
         this.loginKey = loginKey;
+        this.netherIdentity = netherIdentity;
         this.eventLoop = eventLoop;
         this.listener = listener;
     }
@@ -103,12 +112,16 @@ public final class BackendConnection implements PacketHandler {
     /**
      * Connects to {@code server} on {@code eventLoop}. Must be called on that event loop.
      *
-     * @param loginKey private key of the identity in {@code login}, for the encryption handshake
+     * @param loginKey       private key of the identity in {@code login}, for the encryption handshake
+     * @param netherIdentity what the connection presents when the server is reached over NetherNet: it must
+     *                       carry the key {@code login} is signed with, as the server compares the two.
+     *                       Unused (may be null) for RakNet servers
      */
     static BackendConnection open(BackendServerImpl server, ProtocolCodecs.Codecs codecs, LoginPacket login,
-                                  PrivateKey loginKey, EventLoop eventLoop, NetworkTransport transport,
-                                  int connectTimeoutMillis, Listener listener) {
-        BackendConnection backend = new BackendConnection(server, codecs, login, loginKey, eventLoop, listener);
+                                  PrivateKey loginKey, OperatorIdentity netherIdentity, EventLoop eventLoop,
+                                  NetworkTransport transport, int connectTimeoutMillis, Listener listener) {
+        BackendConnection backend = new BackendConnection(server, codecs, login, loginKey, netherIdentity, eventLoop,
+                listener);
         backend.connect(transport, connectTimeoutMillis);
         return backend;
     }
@@ -127,26 +140,37 @@ public final class BackendConnection implements PacketHandler {
         loginTimeout = eventLoop.schedule(() -> fail("login timed out"),
                 connectTimeoutMillis * 2L, TimeUnit.MILLISECONDS);
 
-        new Bootstrap()
-                .group(eventLoop)
-                .channelFactory(RakChannelFactory.client(transport.datagramChannel()))
-                .option(RakChannelOption.RAK_PROTOCOL_VERSION, codecs.raknetVersion())
-                .option(RakChannelOption.RAK_CONNECT_TIMEOUT, (long) connectTimeoutMillis)
-                .option(RakChannelOption.RAK_SESSION_TIMEOUT, 10_000L)
-                .handler(new BedrockChannelSetup(false, "backend/" + server.getName() + "/", codecs.full(),
-                        codecs.backendInbound(), this::onChannelReady))
-                .connect(address)
-                .addListener(future -> {
-                    if (!future.isSuccess()) {
-                        Throwable cause = future.cause();
-                        fail(cause == null ? "connection failed" : describe(cause));
-                    } else if (state == State.CONNECTING) {
-                        state = State.NETWORK_SETTINGS;
-                        RequestNetworkSettingsPacket request = new RequestNetworkSettingsPacket();
-                        request.setClientNetworkVersion(codecs.protocolVersion());
-                        connection.sendImmediately(request);
-                    }
-                });
+        BedrockChannelSetup setup = new BedrockChannelSetup(false, "backend/" + server.getName() + "/", codecs.full(),
+                codecs.backendInbound(), this::onChannelReady);
+        Bootstrap bootstrap = new Bootstrap().group(eventLoop).handler(setup);
+        if (server.getInfo().transport() == ServerTransport.NETHERNET) {
+            if (netherIdentity == null) {
+                fail("no NetherNet identity for this connection");
+                return;
+            }
+            bootstrap.channelFactory(NetherNetChannelFactory.client(NetherNetHTTPClientSignaling::new))
+                    .option(NetherChannelOption.NETHER_CLIENT_HANDSHAKE_TIMEOUT_MS, connectTimeoutMillis)
+                    // One attempt: a server that is down shows up at once, and the fallback takes over.
+                    .option(NetherChannelOption.NETHER_CLIENT_MAX_HANDSHAKE_ATTEMPTS, 1)
+                    .option(NetherChannelOption.NETHER_CLIENT_IDENTITY, netherIdentity);
+        } else {
+            bootstrap.channelFactory(RakChannelFactory.client(transport.datagramChannel()))
+                    .option(RakChannelOption.RAK_PROTOCOL_VERSION, codecs.raknetVersion())
+                    .option(RakChannelOption.RAK_CONNECT_TIMEOUT, (long) connectTimeoutMillis)
+                    .option(RakChannelOption.RAK_SESSION_TIMEOUT, 10_000L);
+        }
+        bootstrap.connect(address).addListener((ChannelFuture future) -> {
+            if (!future.isSuccess()) {
+                Throwable cause = future.cause();
+                fail(cause == null ? "connection failed" : describe(cause));
+                future.channel().close();
+            } else if (state == State.CONNECTING) {
+                state = State.NETWORK_SETTINGS;
+                RequestNetworkSettingsPacket request = new RequestNetworkSettingsPacket();
+                request.setClientNetworkVersion(codecs.protocolVersion());
+                connection.sendImmediately(request);
+            }
+        });
     }
 
     private void onChannelReady(BedrockConnection connection) {
@@ -226,6 +250,13 @@ public final class BackendConnection implements PacketHandler {
             }
             case LOGIN -> {
                 if (packet instanceof ServerToClientHandshakePacket handshake) {
+                    if (server.getInfo().transport() == ServerTransport.NETHERNET) {
+                        // DTLS already encrypts NetherNet; following a Bedrock handshake on top would
+                        // desynchronize the stream on the next packet.
+                        LOGGER.warn("{} offered a Bedrock encryption handshake over NetherNet, ignoring it",
+                                server.getName());
+                        return;
+                    }
                     Crypto.Handshake parsed = Crypto.readHandshakeJwt(handshake.getHandshakeWebToken());
                     SecretKey key = Crypto.deriveKey(loginKey, parsed.serverKey(), parsed.salt());
                     connection.enableEncryption(key);

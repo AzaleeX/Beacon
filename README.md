@@ -33,6 +33,8 @@ Beyond a plain proxy, Beacon combines:
   verified by the Beacon-PNX plugin.
 - **Two transports**: classic **RakNet** *and* **NetherNet** (WebRTC) — the transport Minecraft
   Bedrock 1.26.60+ (protocol 2225) is moving to — served from one listener, no extra configuration.
+  Players can find the network through Beacon's own signaling, an **NXS** external signaling provider,
+  or both; backend servers (BDS 1.26.60+) can be reached over NetherNet too.
 - **Complete administration**: permissions, maintenance, firewall, bans, whitelist, 2FA, console.
 - **Smart routing**: server groups, balancing by player count or latency, queues, auto-scaling.
 - **Simple installation**: server pairing hands each PNX server its forwarding secret automatically.
@@ -46,7 +48,7 @@ Beyond a plain proxy, Beacon combines:
 | Feature | What Beacon provides |
 |---|---|
 | Proxy network | One public address for multiple PNX servers |
-| Transports | RakNet **and** NetherNet (WebRTC) side by side on the listener port |
+| Transports | RakNet **and** NetherNet (WebRTC) side by side on the listener port, NXS signaling, NetherNet backends |
 | Routing | Lobbies, groups, fallback, and selection by load or latency |
 | Transfers | Change servers without leaving the network (fast or reconnect) |
 | Security | Signed forwarding, Xbox Live, firewall, IP/CIDR bans, anti-bot |
@@ -65,7 +67,7 @@ Beyond a plain proxy, Beacon combines:
 4. [Building](#4-building)
 5. [Quick start (5 minutes)](#5-quick-start-5-minutes)
 6. [Manual installation (test network on your PC)](#6-manual-installation-test-network-on-your-pc)
-7. [NetherNet (WebRTC) transport](#7-nethernett-webrtc-transport)
+7. [NetherNet (WebRTC) transport](#7-nethernet-webrtc-transport)
 8. [Beacon configuration (`config.yml`)](#8-beacon-configuration-configyml)
 9. [Beacon-PNX configuration](#9-beacon-pnx-configuration)
 10. [Commands and permissions](#10-commands-and-permissions)
@@ -149,6 +151,25 @@ The command builds everything and runs the automated tests. Outputs:
 - `beacon-pnx/build/libs/Beacon-PNX.jar`
 
 To build without running tests: `gradlew.bat build -x test`.
+
+### Continuous integration and releases
+
+GitHub Actions (`.github/workflows/`) does the rest:
+
+- **CI** (`ci.yml`, every push and pull request): validates the Gradle wrapper, compiles with
+  warnings, runs every test, builds the jars, uploads the test reports on failure and the jars as
+  workflow artifacts.
+- **Release** (`release.yml`): pushing a tag `vX.Y.Z` (or running the workflow by hand with a tag)
+  verifies and builds that commit with the tag's version, then creates a **draft** GitHub release with
+  `Beacon.jar`, `Beacon-PNX.jar`, the API jar and their `SHA256SUMS`. The notes are pre-written from
+  `.github/RELEASE_TEMPLATE.md` (versions, install, upgrade notes) followed by the changes since the
+  previous tag. Review the draft, then publish it.
+- **Dev builds**: every push to `dev` publishes a `dev-N` pre-release with the same assets.
+
+```bash
+git tag v1.1.0
+git push origin v1.1.0
+```
 
 ---
 
@@ -403,24 +424,85 @@ encrypted keys. With TLS enabled the listener serves `https` and `http`.
 ### 7.5 NAT traversal
 
 - `advertise-addresses`: the public addresses announced to joining players, e.g.
-  `["play.example.com:19136"]`. Usually set to the domain forward to the proxy.
+  `["play.example.com:19136"]`. Usually set to the domain forward to the proxy. When it is empty and
+  the listener is bound to one address (not `0.0.0.0`), only that address is announced, so clients do
+  not waste checks on container or VPN interfaces.
 - `stun-servers`: e.g. `["stun:stun.l.google.com:19302"]` lets the machine discover its public address
   when `advertise-addresses` is empty; ignored when it is not.
 - `ice-servers`: TURN servers for strict NATs (`turn:user:pass@turn.example.com:3478`).
+- `trusted-proxies`: reverse proxies (nginx, an HTTP load balancer…) in front of the signaling port,
+  as addresses or CIDR ranges. Their `X-Forwarded-For` header is trusted for the player's address and
+  the per-address limit does not apply to them. List every proxy of a chain.
 
-### 7.6 NetherNet-specific options
+Media always uses `webrtc-port`: Beacon binds every peer's ICE/DTLS traffic to that one UDP port, so a
+single port forward is enough (no ephemeral ports to open).
+
+### 7.6 Signaling modes: built-in, NXS, hybrid
+
+`nethernet.signaling-mode` decides how NetherNet players find the network:
+
+| Mode | What happens | Ports to open |
+|---|---|---|
+| `builtin` (default) | Beacon serves the HTTP(S) signaling endpoint on `nethernet.port`. | TCP 19132 + UDP 19136 |
+| `nxs` | Beacon registers with an **NXS** (NetherNet eXternal Signaling) provider. The provider lists the network, checks players in and sends them straight to `webrtc-port` with an admission ticket. Nothing listens on the TCP port. | UDP 19136 |
+| `hybrid` | Both: players arrive either way. If the provider is unreachable, built-in signaling keeps working. | TCP 19132 + UDP 19136 |
+
+```yaml
+nethernet:
+  signaling-mode: nxs
+  nxs:
+    token: "file:secrets/nxs-token"   # or the token itself; empty registers anonymously
+    endpoint: "https://agent.warden.cloud"
+    assisted-joins: false             # let the provider help players behind a NAT without port forward
+    connection-checks: true           # let the provider check from several regions that 19136 is reachable
+    location: { country: "FR", city: "Paris" }   # empty: estimated by the provider
+    deregister-on-shutdown: false     # true for containers whose data folder does not survive
+```
+
+- The registration is kept in `nethernet/provider-state/`. **Keep that folder**: without it every start
+  registers a new network at the provider.
+- The provider may hand you a link (for example to claim the network in its dashboard). It grants
+  access, so Beacon writes it to `nethernet/operator-link.txt` (owner-only on Linux) instead of the log.
+- Beacon reports the same MOTD, player counts and maintenance state as the RakNet ping, the Bedrock
+  protocols it accepts, and, for every admitted player, whether the join ended in game or was refused.
+  No player name or disconnect text is sent.
+- In `nxs` mode a failed registration stops NetherNet (RakNet keeps running); in `hybrid` it is logged and
+  built-in signaling carries on.
+
+### 7.7 NetherNet-specific options
 
 | Key | Default | Description |
 |---|---|---|
 | `nethernet.enabled` | `true` | Start the NetherNet transport next to RakNet. |
 | `nethernet.port` | `19132` | TCP port of the HTTP(S) signaling endpoint. |
-| `nethernet.webrtc-port` | `19136` | UDP port shared by every WebRTC peer's media. |
+| `nethernet.webrtc-port` | `19136` | UDP port shared by every WebRTC peer's media. Cannot be the listener port. |
+| `nethernet.signaling-mode` | `builtin` | `builtin`, `nxs` or `hybrid` (see 7.6). |
+| `nethernet.trusted-proxies` | `[]` | Reverse proxies whose `X-Forwarded-For` is trusted (see 7.5). |
+| `nethernet.nxs.*` | | NXS provider registration (see 7.6). |
 | `nethernet.max-connections-per-address` | `8` | Signaling connections one address may hold (players behind one NAT share it — raise it for households/LAN parties). |
 | `nethernet.max-pending-joins` | `64` | How many joins may wait for a WebRTC answer at once. |
 | `nethernet.identity-domain` | `"beacon"` | SAN of the identity key; see 7.3. |
 
 The listener mirrors the same dynamic MOTD (`{online}`, `{max}`) from RakNet's ping data to NetherNet,
 so the server list is identical for clients on either transport.
+
+### 7.8 NetherNet backend servers
+
+Beacon can also **connect to a backend over NetherNet**, for Bedrock Dedicated Server 1.26.60+ or any
+software serving NetherNet signaling. The address is then the server's signaling port (TCP):
+
+```yaml
+servers:
+  bds:
+    address: "127.0.0.1:19140"
+    transport: nethernet
+```
+
+- Each connection presents an identity carrying the same key as the forged login, as BDS refuses a
+  login whose key the connection does not present. Run the backend in offline mode behind Beacon.
+- Health checks probe the signaling endpoint (HTTPS, then HTTP). Vanilla BDS sends no status, so its
+  player counts show as unknown.
+- No Bedrock encryption is negotiated: DTLS already encrypts the link.
 
 ---
 
@@ -439,6 +521,7 @@ lists **every** error at startup and refuses to start — rather than running wi
 | `compression` | `zlib` | `zlib` or `snappy` between players and proxy. |
 | `servers.<name>.address` | | `ip:port` of the PNX server. |
 | `servers.<name>.restricted` | `false` | When `true`, the `beacon.server.<name>` permission is needed to reach it. |
+| `servers.<name>.transport` | `raknet` | `raknet`, or `nethernet` for a Bedrock Dedicated Server 1.26.60+ reached over WebRTC (see 7.8). |
 | `try` | `[lobby]` | Servers tried in order at connection (offline ones are skipped). |
 | `fallback.enabled` / `servers` | `true` / `[]` | Where a kicked player or one whose server went down is sent (empty = `try` list). |
 | `forced-hosts` | `{}` | Send to a server depending on the address used, e.g. `"survival.example.com": survival`. |
@@ -447,7 +530,7 @@ lists **every** error at startup and refuses to start — rather than running wi
 | `forwarding.waterdog-claims` | `true` | Also adds `Waterdog_IP` / `Waterdog_XUID` claims for plugins that read them. |
 | `transfer.public-address` | `""` | Address used when switching servers. Empty = the address the player joined with. |
 | `transfer.ticket-lifetime` | `30` | Seconds a pending server switch stays valid. |
-| `nethernet.*` | see section 7.6 | The NetherNet (WebRTC) transport. |
+| `nethernet.*` | see section 7.7 | The NetherNet (WebRTC) transport. |
 | `pairing.auto-accept-local` | `true` | Automatic pairing of Beacon-PNX servers on this machine. |
 | `database.*` | `none` | Store accounts and bans in SQLite or MySQL instead of `accounts.json` and `firewall.json` (see 8.1). |
 | `motds.<group or host>.motd` / `.sub-motd` | | A server-list entry for one group or forced host, shown to NetherNet players that name it (see 8.2). |
@@ -943,6 +1026,7 @@ not affected, and a player who left elsewhere meanwhile is not moved.
 5. If players connect through a **domain name** or behind a **NAT**, check that server switches send
    them back to the right address; otherwise set `transfer.public-address`
    (e.g. `play.myserver.net:19132`). For NetherNet also review `advertise-addresses`.
+   With `signaling-mode: nxs`, only UDP 19136 is needed for NetherNet; back up `nethernet/`.
 6. **Startup** on Linux with a service (systemd, Docker, screen…):
    ```bash
    java -Xms256M -Xmx512M -jar Beacon.jar

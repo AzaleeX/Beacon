@@ -1,6 +1,7 @@
 package org.pnx.beacon.proxy.config;
 
 import org.cloudburstmc.protocol.bedrock.data.PacketCompressionAlgorithm;
+import org.pnx.beacon.api.server.ServerTransport;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
@@ -158,8 +159,15 @@ public final class ConfigLoader {
                 continue;
             }
             InetSocketAddress address = parseAddress(server.path + ".address", server.string("address", null));
+            String transportName = server.string("transport", "raknet");
+            ServerTransport transport = ServerTransport.parse(transportName);
+            if (transport == null) {
+                error(server.path + ".transport", "must be raknet or nethernet");
+                transport = ServerTransport.RAKNET;
+            }
             if (address != null) {
-                servers.put(name, new BeaconConfig.ServerEntry(name, address, server.bool("restricted", false)));
+                servers.put(name, new BeaconConfig.ServerEntry(name, address, server.bool("restricted", false),
+                        transport));
             }
         }
         if (servers.isEmpty()) {
@@ -446,6 +454,37 @@ public final class ConfigLoader {
                 tlsCertificate.isEmpty() ? null : tlsCertificate,
                 tlsCertificate.isEmpty() ? null : netherSection.string("tls.key", "").trim(),
                 netherSection.string("tls.password", "").trim());
+        String modeName = netherSection.string("signaling-mode", "builtin").trim().toLowerCase(Locale.ROOT);
+        BeaconConfig.SignalingMode signalingMode = switch (modeName) {
+            case "builtin" -> BeaconConfig.SignalingMode.BUILTIN;
+            case "nxs" -> BeaconConfig.SignalingMode.NXS;
+            case "hybrid" -> BeaconConfig.SignalingMode.HYBRID;
+            default -> {
+                error("nethernet.signaling-mode", "must be builtin, nxs or hybrid");
+                yield BeaconConfig.SignalingMode.BUILTIN;
+            }
+        };
+        Section nxsSection = netherSection.section("nxs");
+        Section locationSection = nxsSection.section("location");
+        Map<String, String> location = new LinkedHashMap<>();
+        for (String key : locationSection.keys()) {
+            String value = locationSection.string(key, "").trim();
+            if (!value.isEmpty()) {
+                location.put(key, value);
+            }
+        }
+        String nxsEndpoint = nxsSection.string("endpoint", "https://agent.warden.cloud").trim();
+        if (signalingMode.nxs() && !nxsEndpoint.startsWith("https://") && !nxsEndpoint.startsWith("http://127.")
+                && !nxsEndpoint.startsWith("http://localhost")) {
+            error("nethernet.nxs.endpoint", "must be an https:// origin (plain http only on loopback)");
+        }
+        BeaconConfig.Nxs nxs = new BeaconConfig.Nxs(
+                nxsSection.string("token", "").trim(),
+                nxsEndpoint,
+                nxsSection.bool("assisted-joins", false),
+                nxsSection.bool("connection-checks", true),
+                Map.copyOf(location),
+                nxsSection.bool("deregister-on-shutdown", false));
         BeaconConfig.NetherNet netherNet = new BeaconConfig.NetherNet(
                 netherSection.bool("enabled", true),
                 netherSection.integer("port", DEFAULT_BEDROCK_PORT, 1, 65535),
@@ -456,9 +495,15 @@ public final class ConfigLoader {
                 netherSection.string("identity-domain", "beacon").trim(),
                 netherSection.integer("max-connections-per-address", 8, 1, 10_000),
                 netherSection.integer("max-pending-joins", 64, 1, 10_000),
-                tls);
+                tls,
+                signalingMode,
+                List.copyOf(netherSection.stringList("trusted-proxies", List.of())),
+                nxs);
         if (!tlsCertificate.isEmpty() && netherSection.string("tls.key", "").trim().isEmpty()) {
             error("nethernet.tls.key", "is required when nethernet.tls.certificate is set");
+        }
+        if (netherNet.enabled() && netherNet.webrtcPort() == listener.port()) {
+            error("nethernet.webrtc-port", "cannot be the listener port, whose UDP side RakNet holds");
         }
 
         Section pairingSection = root.section("pairing");
