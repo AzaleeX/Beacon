@@ -1,13 +1,13 @@
 [versions]
 # Same protocol fork and RakNet transport as PowerNukkitX, so Beacon speaks exactly what PNX speaks.
-bedrock-protocol = "3.0.0.Beta7-Debug-SNAPSHOT"
+bedrock-protocol = "3.0.0.Beta8-SNAPSHOT"
 raknet = "2.0.0.CR4-20260922.202324-5"
 # The NetherNet (WebRTC) transport lives on the "nethernet" branch of CloudburstMC/Network, published
 # as snapshot builds. Bundles native libdatachannel through the accompanying arch-detect artifact.
 nethernet = "2.0.0.CR6-20261203.181844-28"
 libdatachannel = "0.24.6.0-20261201.112142-16"
 netty = "4.2.19.Final"
-powernukkitx = "3.0.5-SNAPSHOT"
+powernukkitx = "3.0.8-SNAPSHOT"
 sqlite-jdbc = "3.47.1.0"
 mysql-connector = "9.1.0"
 jose4j = "0.9.7"

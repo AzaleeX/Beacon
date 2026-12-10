@@ -42,8 +42,8 @@ Beyond a plain proxy, Beacon combines:
   the evolution of the Bedrock protocol.
 - **Extensibility**: Java API for proxy-side plugins.
 
-> **Current version:** `1.0.0-SNAPSHOT` · **Java 25** · Bedrock **1.26.50 – 1.26.60** ·
-> PowerNukkitX **3.0.5**
+> **Current version:** `1.0.0-SNAPSHOT` · **Java 25** · Bedrock **1.26.50 – 1.26.70** ·
+> PowerNukkitX **3.0.8**
 
 | Feature | What Beacon provides |
 |---|---|
@@ -124,9 +124,9 @@ The empty `src/` folder at the root is a leftover of the first version of the pr
 ## 3. Prerequisites
 
 - **Java 25** (for example [Eclipse Temurin 25](https://adoptium.net/)). Check with `java -version`.
-  Beacon and PNX 3.0.5 can run on separate Java installs.
-- **PowerNukkitX 3.0.5** (the *shaded* jar, the one launched with `java -jar`).
-- **Minecraft Bedrock** in a version accepted by your PNX (1.26.50 for PNX 3.0.5). For NetherNet,
+  Beacon and PNX 3.0.8 can run on separate Java installs.
+- **PowerNukkitX 3.0.8** (the *shaded* jar, the one launched with `java -jar`).
+- **Minecraft Bedrock** in a version accepted by your PNX (up to 1.26.70, protocol 2259, for PNX 3.0.8). For NetherNet,
   **1.26.60+ clients** are the ones that speak it.
 - **Internet access on the Beacon machine** when `online-mode: true` (Xbox Live account verification).
 - About **1 GB of RAM per PNX server** and **256 MB for Beacon** for testing.
@@ -281,7 +281,7 @@ On first startup, Beacon creates `config.yml` (with a **random secret**), `plugi
 `logs/latest.log`. You should see a line like:
 
 ```
-[INFO]: Beacon is listening on 0.0.0.0:19132 (Bedrock 1.26.60 / protocol 2225, nio transport, ...)
+[INFO]: Beacon is listening on 0.0.0.0:19132 (Bedrock 1.26.70 / protocol 2259, nio transport, ...)
 ```
 
 Stop it with `end` (or Ctrl+C), then edit `beacon/config.yml`:
@@ -331,7 +331,7 @@ For **lobby** and then **survival**:
    [Beacon-PNX]: Accepting players from Beacon only
    ```
 
-> **Why `--add-opens`?** Without these flags, PNX 3.0.5 on Java 25 cannot load some plugins
+> **Why `--add-opens`?** Without these flags, PNX on Java 25 cannot load some plugins
 > (`InaccessibleObjectException`). This is not specific to Beacon-PNX: PNX's official startup script
 > uses the same flags.
 
@@ -503,6 +503,10 @@ servers:
 - Health checks probe the signaling endpoint (HTTPS, then HTTP). Vanilla BDS sends no status, so its
   player counts show as unknown.
 - No Bedrock encryption is negotiated: DTLS already encrypts the link.
+- PowerNukkitX 3.0.8 also serves NetherNet signaling on its own port, so `transport: nethernet` can point
+  at it; RakNet stays the tested, recommended link between Beacon and PNX. PNX's media port is ephemeral
+  unless `network-settings.nethernet.udpPort` is set, so it does not collide with Beacon's `webrtc-port`
+  on the same machine — if you set it, pick another port than 19136.
 
 ---
 
@@ -984,7 +988,7 @@ server must run **the same PNX version and the same custom content**. If anythin
 
 Compatibility is verified automatically, never leaving a player stuck:
 
-- **PNX build**: Beacon-PNX announces its version (e.g. `PowerNukkitX 3.0.5-SNAPSHOT (git-9813b75)`),
+- **PNX build**: Beacon-PNX announces its version (e.g. `PowerNukkitX 3.0.8-SNAPSHOT (git-9813b75)`),
   visible in `/servers`. Between two different builds, Beacon reconnects and warns in the console when
   the servers link.
 - **Chunk sending**: depending on the version, PNX sends whole chunks or "sub-chunk" protocol; the
@@ -1154,7 +1158,7 @@ For more detail on a refused connection, specific reasons live in `logs/latest.l
 - **NetherNet**: the transport is new; signaling run behind a reverse proxy is untested. WebRTC
   requires UDP reachability to `webrtc-port`; pure-UDP-blocked networks must use TURN (`ice-servers`).
 - **Tested**: with the test bot (connection, spawn, commands, server switches, server crash) on two
-  real PNX 3.0.5 and with the automated tests. **Not yet tested thoroughly with a real Minecraft
+  real PNX 3.0.5 and with the automated tests (built and tested against PNX 3.0.8 since). **Not yet tested thoroughly with a real Minecraft
   client**: that is the purpose of the checklist in section 6.
 - Built-in permissions (operators, defaults, groups) are enough for most networks; a plugin can hook
   a more complete system (`setPermissionProvider`).
@@ -1228,7 +1232,7 @@ Beacon/
 ```
 
 - Protocol library: the PNX fork of Cloudburst Protocol (`org.powernukkitx.protocol`,
-  `3.0.0.Beta7-Debug-SNAPSHOT`), `netty-transport-raknet` (the same as PNX 3.0.5) and the
+  `3.0.0.Beta8-SNAPSHOT`, the one PNX 3.0.8 uses), `netty-transport-raknet` and the
   CloudburstMC **NetherNet** transport (`netty-transport-nethernet` + `libdatachannel-java`, from
   `https://repo.opencollab.dev/maven-snapshots/`), to speak exactly like the clients.
 - Run the tests: `gradlew.bat test`. The end-to-end test (`EndToEndTest`) starts a real Beacon with

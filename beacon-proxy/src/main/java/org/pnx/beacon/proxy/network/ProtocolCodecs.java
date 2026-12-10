@@ -7,6 +7,7 @@ import org.cloudburstmc.protocol.bedrock.codec.v2169.Bedrock_v2169;
 import org.cloudburstmc.protocol.bedrock.codec.v2192.Bedrock_v2192;
 import org.cloudburstmc.protocol.bedrock.codec.v2207.Bedrock_v2207;
 import org.cloudburstmc.protocol.bedrock.codec.v2225.Bedrock_v2225;
+import org.cloudburstmc.protocol.bedrock.codec.v2259.Bedrock_v2259;
 import org.cloudburstmc.protocol.bedrock.codec.v818.Bedrock_v818;
 import org.cloudburstmc.protocol.bedrock.codec.v819.Bedrock_v819;
 import org.cloudburstmc.protocol.bedrock.codec.v827.Bedrock_v827;
@@ -44,7 +45,7 @@ public final class ProtocolCodecs {
 
     /** Codecs bundled with the protocol library, newest first. */
     private static final List<BedrockCodec> KNOWN = List.of(
-            Bedrock_v2225.CODEC, Bedrock_v2207.CODEC, Bedrock_v2192.CODEC, Bedrock_v2169.CODEC,
+            Bedrock_v2259.CODEC, Bedrock_v2225.CODEC, Bedrock_v2207.CODEC, Bedrock_v2192.CODEC, Bedrock_v2169.CODEC,
             Bedrock_v2168.CODEC, Bedrock_v1001.CODEC, Bedrock_v975.CODEC, Bedrock_v944.CODEC,
             Bedrock_v924.CODEC, Bedrock_v898.CODEC, Bedrock_v859.CODEC, Bedrock_v844.CODEC,
             Bedrock_v827.CODEC, Bedrock_v819.CODEC, Bedrock_v818.CODEC);
