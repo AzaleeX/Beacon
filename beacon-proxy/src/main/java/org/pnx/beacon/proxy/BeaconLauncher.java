@@ -2,6 +2,7 @@ package org.pnx.beacon.proxy;
 
 import org.apache.logging.log4j.LogManager;
 import org.pnx.beacon.proxy.config.ConfigException;
+import org.pnx.beacon.proxy.config.SetupWizard;
 import org.pnx.beacon.proxy.console.BeaconConsole;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -18,12 +19,16 @@ public final class BeaconLauncher {
     }
 
     public static void main(String[] args) {
-        // Leak detection costs CPU on every buffer; enable it explicitly with -Dio.netty.leakDetection.level.
+        // Leak detection costs CPU on every buffer; enable it always with -Dio.netty.leakDetection.level.
         if (System.getProperty("io.netty.leakDetection.level") == null) {
             System.setProperty("io.netty.leakDetection.level", "disabled");
         }
         Path dataDirectory = Path.of("");
         warnIfRunFromBuildOutput();
+        boolean forced = args.length > 0 && (args[0].equalsIgnoreCase("--wizard")
+                || args[0].equalsIgnoreCase("--setup"));
+        // Interactive setup wizard: runs on first start, or on demand with --wizard / --setup.
+        SetupWizard.runIfNeeded(dataDirectory, dataDirectory.resolve("config.yml"), forced);
         BeaconProxy proxy = start(dataDirectory);
         if (proxy == null) {
             exit(1);
