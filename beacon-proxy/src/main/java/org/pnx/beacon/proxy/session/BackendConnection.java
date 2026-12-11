@@ -83,6 +83,10 @@ public final class BackendConnection implements PacketHandler {
 
         /** The server kicked the player or the connection dropped after the login completed. */
         void onBackendLost(BackendConnection backend, String reason, boolean kicked);
+
+        /** The connection to the server filled up or drained again. */
+        default void onBackendWritability(BackendConnection backend, boolean writable) {
+        }
     }
 
     private final BackendServerImpl server;
@@ -295,6 +299,20 @@ public final class BackendConnection implements PacketHandler {
     public void onReadComplete() {
         if (state == State.READY) {
             listener.onBackendReadComplete(this);
+        }
+    }
+
+    @Override
+    public void onWritabilityChanged(boolean writable) {
+        if (state == State.READY) {
+            listener.onBackendWritability(this, writable);
+        }
+    }
+
+    /** Stops or resumes reading what the server sends (backpressure toward a slow player). */
+    void setReading(boolean reading) {
+        if (connection != null) {
+            connection.setReading(reading);
         }
     }
 

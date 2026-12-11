@@ -22,7 +22,7 @@ class ChatManagerTest {
 
     private static BeaconConfig.Chat settings(List<String> words) {
         return new BeaconConfig.Chat(1000, true, 20, words, "***", List.of("me", "say", "tell"), "", "",
-                List.of(), 0, false, List.of(), 3, 5, false);
+                List.of(), 3, 5, false);
     }
 
     private ChatManager manager(Path dir, BeaconConfig.Chat chat) throws Exception {
@@ -112,5 +112,13 @@ class ChatManagerTest {
         assertTrue(reloaded.muteOf("spammer").orElseThrow().isPermanent());
         assertFalse(reloaded.toggleIgnore("Steve", "Griefer"), "toggling again stops ignoring");
         assertFalse(reloaded.ignores("steve", "griefer"));
+    }
+
+    @Test
+    void oneCombinedPatternMasksEveryWordLongestFirst() {
+        java.util.regex.Pattern pattern = ChatManager.compile(List.of("noob", "noobie", "", "noob"));
+        org.junit.jupiter.api.Assertions.assertEquals("*, * and noobs",
+                pattern.matcher("Noob, noobie and noobs").replaceAll("*"));
+        org.junit.jupiter.api.Assertions.assertNull(ChatManager.compile(List.of()));
     }
 }

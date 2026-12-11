@@ -39,6 +39,6 @@ if not exist Beacon.jar (
     exit /b 1
 )
 
-"%JAVA%" -Xms%BEACON_MEMORY% -Xmx%BEACON_MEMORY% -XX:+UseG1GC -XX:MaxGCPauseMillis=50 -XX:+ExitOnOutOfMemoryError %JAVA_OPTS% -jar Beacon.jar %*
+"%JAVA%" -Xms%BEACON_MEMORY% -Xmx%BEACON_MEMORY% -XX:+UseG1GC -XX:MaxGCPauseMillis=50 -XX:+AlwaysPreTouch -XX:+ExitOnOutOfMemoryError %JAVA_OPTS% -jar Beacon.jar %*
 if errorlevel 1 pause
 endlocal

@@ -815,6 +815,8 @@ api:
 ```
 
 Every request must send `Authorization: Bearer <token>` (or `?token=<token>` for a browser).
+An HTTP connection idle for 60 s is closed and at most 256 connections are open at once (WebSocket
+clients of `/api/events` are kept).
 
 | Method | Path | Effect |
 |---|---|---|
@@ -834,7 +836,7 @@ Every request must send `Authorization: Bearer <token>` (or `?token=<token>` for
 | GET / POST | `/api/bans` | list / `{"target": "Griefer", "duration": "7d", "reason": "..."}` |
 | DELETE | `/api/bans/{target}` | lift a ban |
 | POST | `/api/command` | `{"command": "glist"}`: run a command, returns its output |
-| GET | `/metrics` | Prometheus metrics (players, servers up/latency, maintenance, bans, mutes, chat) |
+| GET | `/metrics` | Prometheus metrics (players, servers up/latency, maintenance, bans, mutes, chat, network delay, backpressure, memory) |
 | WebSocket | `/api/events` | live events |
 
 Examples:
@@ -1076,7 +1078,7 @@ not affected, and a player who left elsewhere meanwhile is not moved.
 (`msg-sent`, `msg-received`, `staff-chat`…). `/staffchat` alone toggles staff mode: everything the
 player types goes to the staff until they type it again.
 
-### Chat moderation and announcements
+### Chat moderation
 
 The `chat` section of `config.yml` (added automatically to older configs):
 
@@ -1091,10 +1093,6 @@ chat:
   network-join-message: "§e{player} joined the network"   # empty = none
   network-leave-message: "§e{player} left the network"
   welcome: ["§bWelcome, {player}!"]    # sent once the player has spawned
-  announcements:
-    interval-seconds: 300       # 0 = off
-    random: false
-    messages: ["§6Join our Discord!", "§7{online} players online"]
   commands-per-second: 5
   switch-cooldown-seconds: 2
   log-commands: true
@@ -1243,6 +1241,8 @@ permissions (`setPermissionProvider` to hook LuckPerms or a database), scheduler
 | `Server lobby is not answering` | PNX down, wrong port (the `pnx.yml` port wins over `--port`), or firewall. In Docker, `127.0.0.1` is the container itself. |
 | "Could not verify your Xbox Live identity" | No Internet access on the Beacon machine, or Xbox services are down. For an offline-only test: `online-mode: false`. |
 | "Please join through the network address." when joining through Beacon | Secret differs between Beacon and Beacon-PNX, or clocks drift more than `max-age`. |
+| `Network thread ... has been stuck for ... ms` | Code blocked a network thread (often a plugin doing I/O or waiting in an event): the stack logged with it names it. Move that work off the event or into the scheduler. |
+| `... took more than 10000 ms in ... of ...; Beacon went on without waiting for it` | A plugin's event handler never returned; Beacon carried on without it. Fix the plugin named. |
 | PNX: `InaccessibleObjectException` when loading plugins | Start PNX with `--add-opens java.base/java.lang=ALL-UNNAMED`. |
 | "Your game is out of date" / "does not support this version" | The game version is not supported by Beacon or by your PNX. Game and PNX must be compatible. |
 | The game on the same PC cannot find `127.0.0.1` | Use the `CheckNetIsolation` command of section 6.5. |

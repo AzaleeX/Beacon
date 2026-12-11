@@ -39,9 +39,19 @@ public final class EventManagerImpl implements EventManager {
     private final Map<Class<?>, List<Handler>> cache = new ConcurrentHashMap<>();
     private final AtomicLong sequence = new AtomicLong();
     private final Executor executor;
+    /** How long an event may wait for its handlers before the caller goes on without them. */
+    private final long timeoutMillis;
+    /** A handler slower than this is reported, so a plugin blocking the event bus is easy to find. */
+    private static final long SLOW_HANDLER_NANOS = java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(500);
+    static final long DEFAULT_TIMEOUT_MILLIS = 10_000;
 
     public EventManagerImpl(Executor executor) {
+        this(executor, DEFAULT_TIMEOUT_MILLIS);
+    }
+
+    EventManagerImpl(Executor executor, long timeoutMillis) {
         this.executor = Objects.requireNonNull(executor);
+        this.timeoutMillis = timeoutMillis;
     }
 
     @Override
@@ -106,10 +116,31 @@ public final class EventManagerImpl implements EventManager {
         if (matching.isEmpty()) {
             return CompletableFuture.completedFuture(event);
         }
-        return CompletableFuture.supplyAsync(() -> {
-            dispatch(event, matching);
+        java.util.concurrent.atomic.AtomicReference<Handler> running = new java.util.concurrent.atomic.AtomicReference<>();
+        CompletableFuture<E> done = CompletableFuture.supplyAsync(() -> {
+            dispatch(event, matching, running);
             return event;
         }, executor);
+        // A handler that never returns (a plugin waiting on the network) must not freeze the player or the
+        // server switch waiting for the event: past the timeout the caller goes on with the event as it is.
+        CompletableFuture<E> result = new CompletableFuture<>();
+        done.whenComplete((value, error) -> {
+            if (error != null) {
+                result.completeExceptionally(error);
+            } else {
+                result.complete(value);
+            }
+        });
+        CompletableFuture.delayedExecutor(timeoutMillis, java.util.concurrent.TimeUnit.MILLISECONDS).execute(() -> {
+            if (!result.isDone() && result.complete(event)) {
+                Handler late = running.get();
+                LOGGER.warn("{} took more than {} ms in {} of {}; Beacon went on without waiting for it",
+                        event.getClass().getSimpleName(), timeoutMillis,
+                        late == null ? "a handler" : late.description(),
+                        late == null || late.plugin() == null ? "Beacon" : late.plugin().getDescription().id());
+            }
+        });
+        return result;
     }
 
     private List<Handler> resolve(Class<?> eventClass) {
@@ -123,13 +154,22 @@ public final class EventManagerImpl implements EventManager {
         return List.copyOf(matching);
     }
 
-    private static void dispatch(Object event, List<Handler> matching) {
+    private static void dispatch(Object event, List<Handler> matching,
+                                 java.util.concurrent.atomic.AtomicReference<Handler> running) {
         for (Handler handler : matching) {
             if (handler.ignoreCancelled() && event instanceof Cancellable cancellable && cancellable.isCancelled()) {
                 continue;
             }
+            running.set(handler);
+            long start = System.nanoTime();
             try {
                 handler.action().accept(event);
+                long took = System.nanoTime() - start;
+                if (took > SLOW_HANDLER_NANOS) {
+                    LOGGER.warn("Event handler {} of {} took {} ms on {}: move slow work off the event", handler.description(),
+                            handler.plugin() == null ? "Beacon" : handler.plugin().getDescription().id(),
+                            took / 1_000_000, event.getClass().getSimpleName());
+                }
             } catch (Throwable t) {
                 Throwable cause = t instanceof HandlerException && t.getCause() != null ? t.getCause() : t;
                 String owner = handler.plugin() == null ? "Beacon" : handler.plugin().getDescription().id();

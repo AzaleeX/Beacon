@@ -51,6 +51,8 @@ final class EntityIdSwap {
 
     private final Map<Long, Long> swap;
     private final List<byte[]> patterns = new ArrayList<>();
+    /** Per first byte, the patterns starting with it: one pass over a packet tests them all. */
+    private final byte[][][] byFirstByte = new byte[256][][];
 
     /**
      * @param clientRuntime the runtime id the client knows itself by
@@ -72,6 +74,11 @@ final class EntityIdSwap {
             // Some packets write the id as a plain little-endian long: the player's abilities among them.
             patterns.add(longLE(id));
         }
+        Map<Integer, List<byte[]>> grouped = new java.util.HashMap<>();
+        for (byte[] pattern : patterns) {
+            grouped.computeIfAbsent(pattern[0] & 0xFF, first -> new ArrayList<>()).add(pattern);
+        }
+        grouped.forEach((first, list) -> byFirstByte[first] = list.toArray(byte[][]::new));
     }
 
     /** Whether nothing needs swapping (the new server picked the same ids). */
@@ -99,11 +106,18 @@ final class EntityIdSwap {
 
     /** Cheap test on the raw bytes: could the packet hold one of the swapped ids? */
     boolean mayContain(ByteBuf buffer) {
+        if (patterns.isEmpty()) {
+            return false;
+        }
         int start = buffer.readerIndex();
         int end = buffer.writerIndex();
-        for (byte[] pattern : patterns) {
-            for (int i = start; i + pattern.length <= end; i++) {
-                if (matches(buffer, i, pattern)) {
+        for (int i = start; i < end; i++) {
+            byte[][] candidates = byFirstByte[buffer.getByte(i) & 0xFF];
+            if (candidates == null) {
+                continue;
+            }
+            for (byte[] pattern : candidates) {
+                if (i + pattern.length <= end && matches(buffer, i, pattern)) {
                     return true;
                 }
             }

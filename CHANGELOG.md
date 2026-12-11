@@ -69,8 +69,7 @@ server software, serving RakNet and NetherNet (WebRTC) players from one address.
   saved in `chat.json` and expire on their own with a notice.
 - `/ignore <player|list>`, `/msgtoggle`, `/socialspy` (`beacon.command.socialspy`) for private
   messages; `/staffchat` without a message toggles staff mode, where all chat goes to the staff.
-- Welcome lines after spawning, network join/leave messages (not on server switches) and automatic
-  announcements (`chat.announcements`, in order or random, `{online}` placeholder).
+- Welcome lines after spawning and network join/leave messages (not on server switches).
 - `chat.switch-cooldown-seconds`: delay between two server switches of a player.
 - New commands: `/ping [player]`, `/goto <player>`, `/pull <player>`, `/pinfo <player>`,
   `/kickall [server] [reason]`, `/clearchat [server]`, `/alerttitle <title> [| subtitle]`, `/uptime`,
@@ -85,8 +84,36 @@ server software, serving RakNet and NetherNet (WebRTC) players from one address.
   `beacon_chat_refused_total`, `beacon_commands_refused_total`.
 - Signed forwarding names the server a player switched from (optional `from` field); Beacon-PNX gives
   it to plugins with `BeaconPnxPlugin.getPreviousServer(player)` and `hasSwitchedIn(player)`.
+- Backpressure: while a player's connection is full (a world download on a slow link), Beacon stops
+  reading the server instead of queuing everything in memory, and the other way round; reading always
+  resumes within 2 s even if the transport never reports it can send again.
+- Network thread watchdog: a network thread stuck for 2 s or more is logged with its stack (the code at
+  fault), and logged again once it runs; `/beacon` shows the memory and the network delay.
+- Prometheus: `beacon_network_lag_milliseconds`, `beacon_network_lag_max_milliseconds`,
+  `beacon_network_stalls_total`, `beacon_backpressure_pauses_total`, `beacon_jvm_memory_used_bytes`,
+  `beacon_jvm_memory_max_bytes`, `beacon_jvm_threads`, `beacon_netty_direct_memory_bytes`.
 - Beacon-PNX `/beaconpnx` (`beacon.pnx.status`): forwarding and link state, and
   `/beaconpnx player <name>` for what Beacon forwarded about a player (including where they came from).
+
+### Changed
+
+- Relaying is cheaper per packet: packet ids are resolved once per player and tested in tables instead
+  of hashed sets, registries are only checksummed when the packet is one, the entity-id scan of fast
+  switching reads each packet once whatever the number of ids, and the chat filter is one pattern.
+- An event handler that never returns no longer holds what waits for it (chat, commands, logins, server
+  switches): after 10 s Beacon goes on with the event as it is and names the handler. A handler slower
+  than 500 ms is reported.
+- Logins are verified a bounded number at a time, so a login flood cannot take the CPU from the players
+  already in; peer-caused log lines (bad packets, rejected logins) are limited to 20 a minute each, with
+  the number hidden.
+- REST API: an HTTP connection idle for 60 s is closed (WebSocket clients stay), at most 256 connections
+  are open at once, and `POST /api/players/{name}/send` answers `pending` after 30 s instead of waiting.
+- `start.sh` and `start.bat` pre-touch the heap (`-XX:+AlwaysPreTouch`).
+- At most 32 messages are kept for a player who has not spawned yet.
+
+### Removed
+
+- Automatic chat announcements (`chat.announcements`): an existing section is reported as ignored.
 
 ### Fixed
 

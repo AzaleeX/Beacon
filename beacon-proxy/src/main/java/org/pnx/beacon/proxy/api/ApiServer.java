@@ -50,6 +50,11 @@ public final class ApiServer {
     private final BeaconConfig.Api settings;
     private final Gson gson = new GsonBuilder().disableHtmlEscaping().serializeNulls().create();
     private final ChannelGroup sockets = new DefaultChannelGroup("beacon-api-events", GlobalEventExecutor.INSTANCE);
+    /** Open HTTP and WebSocket connections; past {@link #MAX_CONNECTIONS} new ones are refused. */
+    private final java.util.concurrent.atomic.AtomicInteger open = new java.util.concurrent.atomic.AtomicInteger();
+    static final int MAX_CONNECTIONS = 256;
+    /** An HTTP connection that sends nothing for this long is closed (WebSocket clients are kept). */
+    static final int IDLE_SECONDS = 60;
     private EventLoopGroup group;
     private Channel channel;
 
@@ -66,7 +71,16 @@ public final class ApiServer {
                 .childHandler(new ChannelInitializer<SocketChannel>() {
                     @Override
                     protected void initChannel(SocketChannel channel) {
+                        if (open.incrementAndGet() > MAX_CONNECTIONS) {
+                            open.decrementAndGet();
+                            LOGGER.warn("REST API: more than {} connections at once, refusing {}", MAX_CONNECTIONS,
+                                    channel.remoteAddress());
+                            channel.close();
+                            return;
+                        }
+                        channel.closeFuture().addListener(closed -> open.decrementAndGet());
                         channel.pipeline()
+                                .addLast(new io.netty.handler.timeout.IdleStateHandler(IDLE_SECONDS, 0, 0))
                                 .addLast(new HttpServerCodec())
                                 .addLast(new HttpObjectAggregator(64 * 1024))
                                 .addLast(new ApiHandler(proxy, ApiServer.this));
@@ -116,6 +130,10 @@ public final class ApiServer {
 
     void addSocket(Channel socket) {
         sockets.add(socket);
+    }
+
+    boolean isSocket(Channel channel) {
+        return sockets.contains(channel);
     }
 
     /** Sends an event to every connected WebSocket client. */

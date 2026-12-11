@@ -18,6 +18,13 @@ public interface PacketHandler {
     default void onReadComplete() {
     }
 
+    /**
+     * The connection's send buffer filled up ({@code false}) or drained again ({@code true}): a relay stops
+     * reading the other side meanwhile.
+     */
+    default void onWritabilityChanged(boolean writable) {
+    }
+
     /** Called once when the connection is closed, whichever side closed it. */
     default void onDisconnect(String reason) {
     }

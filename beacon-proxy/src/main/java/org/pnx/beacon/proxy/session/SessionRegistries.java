@@ -2,7 +2,6 @@ package org.pnx.beacon.proxy.session;
 
 import io.netty.buffer.ByteBuf;
 import org.cloudburstmc.protocol.bedrock.codec.BedrockCodec;
-import org.cloudburstmc.protocol.bedrock.codec.BedrockPacketDefinition;
 import org.cloudburstmc.protocol.bedrock.packet.AvailableActorIdentifiersPacket;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
 import org.cloudburstmc.protocol.bedrock.packet.BiomeDefinitionListPacket;
@@ -13,10 +12,8 @@ import org.cloudburstmc.protocol.bedrock.packet.TrimDataPacket;
 import org.cloudburstmc.protocol.bedrock.packet.VoxelShapesPacket;
 
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.zip.CRC32C;
 
 /**
@@ -48,28 +45,22 @@ final class SessionRegistries {
         CHANGED
     }
 
-    private final Set<Integer> ids;
+    private final PacketIdSet ids;
     private final Map<Integer, Long> seen = new HashMap<>();
 
     SessionRegistries(BedrockCodec codec) {
-        Set<Integer> found = new HashSet<>();
-        for (Class<? extends BedrockPacket> type : TYPES) {
-            try {
-                BedrockPacketDefinition<? extends BedrockPacket> definition = codec.getPacketDefinition(type);
-                if (definition != null) {
-                    found.add(definition.getId());
-                }
-            } catch (RuntimeException e) {
-                // Not in this protocol version.
-            }
-        }
-        this.ids = Set.copyOf(found);
+        this.ids = PacketIdSet.of(codec, TYPES);
     }
 
     /**
      * @param packetId The packet's id
      * @param payload  The packet body, header excluded; only read, never consumed
      */
+    /** Whether {@code packetId} is one of the registries; everything else is forwarded unchecked. */
+    boolean isRegistry(int packetId) {
+        return ids.contains(packetId);
+    }
+
     Verdict check(int packetId, ByteBuf payload) {
         if (!ids.contains(packetId)) {
             return Verdict.FORWARD;

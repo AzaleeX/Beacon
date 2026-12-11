@@ -34,5 +34,5 @@ if [ ! -f Beacon.jar ]; then
 fi
 
 # shellcheck disable=SC2086 # JAVA_OPTS holds several options on purpose.
-exec "$JAVA" -Xms"$MEMORY" -Xmx"$MEMORY" -XX:+UseG1GC -XX:MaxGCPauseMillis=50 \
+exec "$JAVA" -Xms"$MEMORY" -Xmx"$MEMORY" -XX:+UseG1GC -XX:MaxGCPauseMillis=50 -XX:+AlwaysPreTouch \
     -XX:+ExitOnOutOfMemoryError $JAVA_OPTS -jar Beacon.jar "$@"

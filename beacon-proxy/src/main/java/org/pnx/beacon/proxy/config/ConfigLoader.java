@@ -622,7 +622,6 @@ public final class ConfigLoader {
         }
 
         Section chatSection = root.section("chat");
-        Section announceSection = chatSection.section("announcements");
         BeaconConfig.Chat chat = new BeaconConfig.Chat(
                 chatSection.integer("min-interval-millis", 1000, 0, 600_000),
                 chatSection.bool("block-repeats", true),
@@ -635,9 +634,6 @@ public final class ConfigLoader {
                 chatSection.string("network-join-message", ""),
                 chatSection.string("network-leave-message", ""),
                 chatSection.stringList("welcome", List.of()),
-                announceSection.integer("interval-seconds", 0, 0, 86_400),
-                announceSection.bool("random", false),
-                announceSection.stringList("messages", List.of()),
                 chatSection.integer("commands-per-second", 5, 0, 1000),
                 chatSection.integer("switch-cooldown-seconds", 2, 0, 3600),
                 chatSection.bool("log-commands", true));

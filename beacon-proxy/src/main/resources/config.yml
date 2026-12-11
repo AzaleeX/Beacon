@@ -203,12 +203,6 @@ chat:
   welcome: []
   #  - "§bWelcome on the network, §f{player}§b!"
   #  - "§7{online} player(s) online. §f/server §7lists the servers."
-  announcements:
-    # Seconds between two announcements to every player; 0 turns them off.
-    interval-seconds: 0
-    # Pick them at random rather than in order.
-    random: false
-    messages: []
   # Commands (proxy and server) a player may send per second; past it they are ignored. 0: no limit.
   commands-per-second: 5
   # Seconds between two /server, /hub or /goto of a player.

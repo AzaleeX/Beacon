@@ -55,6 +55,9 @@ public final class BedrockConnection extends ChannelInboundHandlerAdapter {
     private static final long DISCONNECT_GRACE_MILLIS = 1500;
     /** Uncompressed size after which queued packets are flushed as a batch of their own. */
     private static final int MAX_BATCH_PAYLOAD = 2 * 1024 * 1024;
+    /** Errors caused by peers, limited so a flood of bad connections cannot fill the log. */
+    private static final org.pnx.beacon.proxy.util.LogLimiter ERRORS = new org.pnx.beacon.proxy.util.LogLimiter(20);
+    private static final java.util.regex.Pattern FORMATTING = java.util.regex.Pattern.compile("§.?");
 
     private final Channel channel;
     private final String label;
@@ -312,6 +315,23 @@ public final class BedrockConnection extends ChannelInboundHandlerAdapter {
     }
 
     @Override
+    public void channelWritabilityChanged(ChannelHandlerContext ctx) throws Exception {
+        try {
+            handler.onWritabilityChanged(channel.isWritable());
+        } catch (Throwable t) {
+            LOGGER.warn("[{}] error on a writability change", label, t);
+        }
+        super.channelWritabilityChanged(ctx);
+    }
+
+    /** Stops or resumes reading from the peer (backpressure); nothing happens once the connection closed. */
+    public void setReading(boolean reading) {
+        if (channel.isOpen() && channel.config().isAutoRead() != reading) {
+            channel.config().setAutoRead(reading);
+        }
+    }
+
+    @Override
     public void channelInactive(ChannelHandlerContext ctx) {
         if (inactive) {
             return;
@@ -345,9 +365,9 @@ public final class BedrockConnection extends ChannelInboundHandlerAdapter {
             return;
         }
         if (cause instanceof DecoderException) {
-            LOGGER.warn("[{}] received an invalid packet, closing the connection: {}", label, rootMessage(cause));
+            ERRORS.warn(LOGGER, "[{}] received an invalid packet, closing the connection: {}", label, rootMessage(cause));
         } else {
-            LOGGER.warn("[{}] network error, closing the connection: {}", label, rootMessage(cause));
+            ERRORS.warn(LOGGER, "[{}] network error, closing the connection: {}", label, rootMessage(cause));
         }
         LOGGER.debug("[{}] connection error", label, cause);
         close("Bad packet");
@@ -358,7 +378,7 @@ public final class BedrockConnection extends ChannelInboundHandlerAdapter {
      * banned" instead of red text: it gets the message without them.
      */
     static String plainText(String message) {
-        return message == null ? "" : message.replaceAll("§.?", "");
+        return message == null ? "" : FORMATTING.matcher(message).replaceAll("");
     }
 
     private BedrockPacketWrapper traced(BedrockPacketWrapper wrapper) {

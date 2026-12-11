@@ -203,7 +203,17 @@ final class ApiHandler extends SimpleChannelInboundHandler<Object> {
                 if (target.isEmpty()) {
                     yield Reply.error(HttpResponseStatus.BAD_REQUEST, "unknown server");
                 }
-                yield Reply.ok(Map.of("result", player.get().connect(target.get()).join().status().name().toLowerCase()));
+                // A switch that never settles (a server that stops answering mid-login) must not hold the request.
+                String result;
+                try {
+                    result = player.get().connect(target.get()).get(30, java.util.concurrent.TimeUnit.SECONDS)
+                            .status().name().toLowerCase();
+                } catch (java.util.concurrent.TimeoutException e) {
+                    result = "pending";
+                } catch (Exception e) {
+                    result = "failed";
+                }
+                yield Reply.ok(Map.of("result", result));
             }
             case "kick" -> {
                 player.get().disconnect(string(body, "reason").isEmpty() ? "Kicked" : string(body, "reason"));
@@ -374,6 +384,19 @@ final class ApiHandler extends SimpleChannelInboundHandler<Object> {
         if (!keepAlive) {
             future.addListener(ChannelFutureListener.CLOSE);
         }
+    }
+
+    @Override
+    public void userEventTriggered(ChannelHandlerContext ctx, Object event) throws Exception {
+        if (event instanceof io.netty.handler.timeout.IdleStateEvent) {
+            // A browser keeping a connection open, or a client that never finishes its request: close it.
+            // WebSocket clients only listen, so they stay.
+            if (!server.isSocket(ctx.channel())) {
+                ctx.close();
+            }
+            return;
+        }
+        super.userEventTriggered(ctx, event);
     }
 
     @Override

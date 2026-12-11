@@ -136,14 +136,27 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
     private volatile long probedPing = -1;
     private java.util.concurrent.ScheduledFuture<?> probes;
     private static final long PROBE_INTERVAL_SECONDS = 5;
+    /** Messages kept for a player still loading; a plugin sending more during a login does not use memory. */
+    private static final int MAX_AFTER_SPAWN = 32;
     /** Messages for the player once they can see chat (welcome lines). */
     private final List<String> afterSpawn = new ArrayList<>();
     /** Waiting for a two-factor code: commands and chat stay on the proxy. */
     private volatile boolean locked;
     /** What the servers showed, for fast switching; null when fast switching is off. */
     private final WorldTracker tracker;
-    private final Set<Integer> trackedPackets;
-    private final Set<Integer> swappablePackets;
+    private final PacketIdSet trackedPackets;
+    private final PacketIdSet swappablePackets;
+    /** Ids of the packets looked at on every relayed packet, resolved once for the player's protocol. */
+    private final int itemRegistryId;
+    private final int availableCommandsId;
+    private final int respawnPacketId;
+    private final int levelChunkId;
+    private final int textId;
+    private final int latencyId;
+    private final int chunkRadiusId;
+    /** Stops reading the server while the player's connection is full, and the player while the server's is. */
+    private final Backpressure towardClient;
+    private final Backpressure towardServer;
     /** The once-per-connection registries the client already has, so a switch does not send them twice. */
     private final SessionRegistries registries;
     private final RelayDefinitions definitions = new RelayDefinitions();
@@ -181,21 +194,39 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
         this.loop = client.channel().eventLoop();
         boolean fast = proxy.config().transfer().mode() == BeaconConfig.TransferMode.FAST;
         this.tracker = fast ? new WorldTracker() : null;
-        this.trackedPackets = fast ? packetIds(WorldTracker.TRACKED) : Set.of();
-        this.swappablePackets = fast ? EntityIdSwap.affectedPackets(codecs.full()) : Set.of();
-        this.registries = new SessionRegistries(codecs.full());
+        BedrockCodec full = codecs.full();
+        this.trackedPackets = fast ? PacketIdSet.of(full, WorldTracker.TRACKED) : PacketIdSet.EMPTY;
+        this.swappablePackets = fast ? PacketIdSet.of(EntityIdSwap.affectedPackets(full)) : PacketIdSet.EMPTY;
+        this.registries = new SessionRegistries(full);
+        this.itemRegistryId = PacketIdSet.idOf(full, ItemRegistryPacket.class);
+        this.availableCommandsId = PacketIdSet.idOf(full, AvailableCommandsPacket.class);
+        this.respawnPacketId = PacketIdSet.idOf(full, RespawnPacket.class);
+        this.levelChunkId = PacketIdSet.idOf(full, LevelChunkPacket.class);
+        this.textId = PacketIdSet.idOf(full, TextPacket.class);
+        this.latencyId = PacketIdSet.idOf(full, NetworkStackLatencyPacket.class);
+        this.chunkRadiusId = PacketIdSet.idOf(full, RequestChunkRadiusPacket.class);
+        this.towardClient = new Backpressure(loop, identity.name() + " (to the player)", () -> {
+            BackendConnection current = backend;
+            return current == null ? null : current::setReading;
+        });
+        this.towardServer = new Backpressure(loop, identity.name() + " (to the server)", () -> client::setReading);
     }
 
-    private Set<Integer> packetIds(Set<Class<? extends BedrockPacket>> types) {
-        Set<Integer> ids = new java.util.HashSet<>();
-        for (Class<? extends BedrockPacket> type : types) {
-            try {
-                ids.add(codecs.full().getPacketDefinition(type).getId());
-            } catch (RuntimeException e) {
-                // Not in this protocol version.
-            }
+    /** Times a relay paused a side since startup (metrics). */
+    public static long backpressurePauses() {
+        return Backpressure.pauses();
+    }
+
+    @Override
+    public void onWritabilityChanged(boolean writable) {
+        towardClient.onWritabilityChanged(writable);
+    }
+
+    @Override
+    public void onBackendWritability(BackendConnection connection, boolean writable) {
+        if (connection == backend) {
+            towardServer.onWritabilityChanged(writable);
         }
-        return Set.copyOf(ids);
     }
 
     // ------------------------------------------------------------------ routing
@@ -321,6 +352,7 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
 
     private BackendConnection openBackend(BackendServerImpl server) {
         BeaconConfig config = proxy.config();
+        towardServer.resume(); // The connection it waited for is being replaced.
         backend = BackendConnection.open(server, codecs,
                 proxy.forger().forge(identity, codecs.protocolVersion(), address, config.forwarding(), switchedIn ? switchedFrom : null),
                 proxy.forger().keyPair().getPrivate(), netherIdentityFor(server), loop, proxy.transport(),
@@ -581,7 +613,7 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
 
     @Override
     public void onBackendPacket(BackendConnection connection, BedrockPacketWrapper wrapper) {
-        if (wrapper.getPacketId() == codecs.full().getPacketDefinition(ItemRegistryPacket.class).getId()
+        if (wrapper.getPacketId() == itemRegistryId
                 && decode(wrapper) instanceof ItemRegistryPacket registry) {
             definitions.items(registry.getItemData());
             definitions.install(client.helper());
@@ -615,9 +647,7 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
     /** Relays a server packet, swapping entity ids and noting what it shows when fast switching is on. */
     private void relayToClient(BedrockPacketWrapper wrapper) {
         int id = wrapper.getPacketId();
-        ByteBuf body = wrapper.getPacketBuffer().slice();
-        body.skipBytes(Math.min(wrapper.getHeaderLength(), body.readableBytes()));
-        switch (registries.check(id, body)) {
+        switch (registries.isRegistry(id) ? registries.check(id, body(wrapper)) : SessionRegistries.Verdict.FORWARD) {
             case DUPLICATE -> {
                 return;
             }
@@ -634,7 +664,7 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
             case FORWARD -> {
             }
         }
-        if (tracker != null && id == codecs.full().getPacketDefinition(LevelChunkPacket.class).getId()) {
+        if (tracker != null && id == levelChunkId) {
             // Servers of different versions send chunks differently: follow the one the client now gets.
             subChunkRequests = requestsSubChunks(wrapper);
             if (currentServer != null) {
@@ -686,11 +716,18 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
     }
 
     private int respawnId() {
-        return codecs.full().getPacketDefinition(RespawnPacket.class).getId();
+        return respawnPacketId;
     }
 
     private int availableCommandsId() {
-        return codecs.full().getPacketDefinition(AvailableCommandsPacket.class).getId();
+        return availableCommandsId;
+    }
+
+    /** The packet body, header excluded, without moving the wrapper's buffer. */
+    private static ByteBuf body(BedrockPacketWrapper wrapper) {
+        ByteBuf body = wrapper.getPacketBuffer().slice();
+        body.skipBytes(Math.min(wrapper.getHeaderLength(), body.readableBytes()));
+        return body;
     }
 
     /**
@@ -877,7 +914,7 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
         if (fastTransfer != null && fastTransfer.onClientPacket(wrapper)) {
             return;
         }
-        if (probeId != 0 && wrapper.getPacketId() == codecs.full().getPacketDefinition(NetworkStackLatencyPacket.class).getId()
+        if (probeId != 0 && wrapper.getPacketId() == latencyId
                 && decodeFromClient(wrapper) instanceof NetworkStackLatencyPacket answer
                 && isProbeAnswer(answer.getCreationTime(), probeId)) {
             // The answer to Beacon's own probe: the server never asked for it.
@@ -885,14 +922,14 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
             probeId = 0;
             return;
         }
-        if (!locked && wrapper.getPacketId() == codecs.full().getPacketDefinition(TextPacket.class).getId()
+        if (!locked && wrapper.getPacketId() == textId
                 && handleChat(wrapper)) {
             return;
         }
         if (packet instanceof CommandRequestPacket request && !request.isInternal() && handleCommand(request.getCommand(), wrapper)) {
             return;
         }
-        if (tracker != null && wrapper.getPacketId() == codecs.full().getPacketDefinition(RequestChunkRadiusPacket.class).getId()
+        if (tracker != null && wrapper.getPacketId() == chunkRadiusId
                 && decodeFromClient(wrapper) instanceof RequestChunkRadiusPacket radius) {
             chunkRadius = Math.max(2, Math.min(32, radius.getChunkRadius()));
         }
@@ -919,7 +956,7 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
         onLoop(() -> {
             if (spawned) {
                 sendMessage(message);
-            } else {
+            } else if (afterSpawn.size() < MAX_AFTER_SPAWN) {
                 afterSpawn.add(message);
             }
         });
@@ -1034,7 +1071,7 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
             if (line.toLowerCase(Locale.ROOT).startsWith("2fa")) {
                 return false;
             }
-        } else if (wrapper.getPacketId() != codecs.full().getPacketDefinition(TextPacket.class).getId()) {
+        } else if (wrapper.getPacketId() != textId) {
             return false;
         }
         sendMessage(proxy.config().messages().get("2fa-locked"));
@@ -1624,6 +1661,8 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
             return;
         }
         connected = false;
+        towardClient.resume();
+        towardServer.resume();
         if (probes != null) {
             probes.cancel(false);
         }

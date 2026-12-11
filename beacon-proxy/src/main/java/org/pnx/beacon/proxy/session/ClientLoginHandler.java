@@ -167,7 +167,7 @@ public final class ClientLoginHandler implements PacketHandler {
         }
         if (!proxy.limiter().tryLogin(client.remoteAddress().getAddress())) {
             proxy.firewall().recordViolation(client.remoteAddress().getAddress(), config.firewall());
-            LOGGER.info("{} is logging in too often", client.remoteAddress());
+            REJECTIONS.info(LOGGER, "{} is logging in too often", client.remoteAddress());
             client.disconnect("§cToo many login attempts. Wait a minute and try again.");
             return;
         }
@@ -178,6 +178,32 @@ public final class ClientLoginHandler implements PacketHandler {
 
     /** Runs off the network threads: may wait on Xbox Live, and the cryptography costs a few milliseconds. */
     private Outcome authenticate(LoginPacket login, BeaconConfig config) {
+        // A login flood starts one virtual thread per attempt: bounding the cryptography keeps the CPU for
+        // the players already in. The others wait their turn, and the login timeout still applies.
+        try {
+            AUTHENTICATIONS.acquire();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new CompletionException(e);
+        }
+        try {
+            if (client.isClosing()) {
+                throw new CompletionException(new java.util.concurrent.CancellationException("client left"));
+            }
+            return verify(login, config);
+        } finally {
+            AUTHENTICATIONS.release();
+        }
+    }
+
+    /** Rejected logins, limited so a login flood cannot fill the log. */
+    private static final org.pnx.beacon.proxy.util.LogLimiter REJECTIONS = new org.pnx.beacon.proxy.util.LogLimiter(20);
+
+    /** Logins verified at the same time, across all players. */
+    private static final java.util.concurrent.Semaphore AUTHENTICATIONS =
+            new java.util.concurrent.Semaphore(Math.max(4, Runtime.getRuntime().availableProcessors() * 2));
+
+    private Outcome verify(LoginPacket login, BeaconConfig config) {
         try {
             Identity identity = proxy.authenticator().authenticate(login, config.onlineMode());
             java.security.PublicKey chainKey = Crypto.parsePublicKey(identity.identityPublicKey());
@@ -206,7 +232,7 @@ public final class ClientLoginHandler implements PacketHandler {
             if (cause instanceof AuthException auth && auth.kind() == AuthException.Kind.SERVICE_UNAVAILABLE) {
                 LOGGER.warn("Cannot verify {}: {}", client.remoteAddress(), auth.getMessage());
             } else {
-                LOGGER.info("Rejected login from {}: {}", client.remoteAddress(), cause.getMessage());
+                REJECTIONS.info(LOGGER, "Rejected login from {}: {}", client.remoteAddress(), cause.getMessage());
                 LOGGER.debug("Login rejection detail", cause);
             }
             client.disconnect(config.messages().get("auth-failed"));

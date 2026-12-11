@@ -149,7 +149,21 @@ public final class BuiltinCommands {
                 "§7Bedrock §f" + proxy.codecs().latest().getMinecraftVersion() + " §8(protocol "
                         + proxy.codecs().latest().getProtocolVersion() + ") §8· §7" + proxy.transport().name() + " transport",
                 "§7Maintenance " + maintenance + "   §7Bans §f" + proxy.firewall().bans().size()
-                        + "   §7REST API " + (config.api().enabled() ? "§a" + config.api().host() + ":" + config.api().port() : "§8off")));
+                        + "   §7REST API " + (config.api().enabled() ? "§a" + config.api().host() + ":" + config.api().port() : "§8off"),
+                health(proxy)));
+    }
+
+    /** Memory and network threads of the proxy, colored by how worrying they are. */
+    static String health(BeaconProxy proxy) {
+        Runtime runtime = Runtime.getRuntime();
+        long used = (runtime.totalMemory() - runtime.freeMemory()) / (1024 * 1024);
+        long max = runtime.maxMemory() / (1024 * 1024);
+        long lag = proxy.watchdog().currentLagMillis();
+        long stalls = proxy.watchdog().stalls();
+        String memoryColor = used * 100 >= max * 90 ? "§c" : used * 100 >= max * 70 ? "§e" : "§a";
+        String lagColor = lag >= 500 ? "§c" : lag >= 50 ? "§e" : "§a";
+        return "§7Memory " + memoryColor + used + "§8/§f" + max + " MB   §7Network delay " + lagColor + lag + " ms"
+                + (stalls > 0 ? "   §cStalls " + stalls : "");
     }
 
     private static void server(BeaconProxy proxy, CommandSource source, String[] args) {

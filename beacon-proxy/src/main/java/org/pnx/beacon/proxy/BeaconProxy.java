@@ -129,6 +129,7 @@ public final class BeaconProxy implements ProxyServer {
     private ProtocolCodecs codecs;
     private NetworkTransport transport;
     private EventLoopGroup eventLoopGroup;
+    private final org.pnx.beacon.proxy.network.LoopWatchdog watchdog = new org.pnx.beacon.proxy.network.LoopWatchdog();
     private ConnectionLimiter limiter;
     private PingAdvertiser advertiser;
     private NetherNetListener netherNet;
@@ -183,6 +184,7 @@ public final class BeaconProxy implements ProxyServer {
                 ? config.network().threads()
                 : Math.max(2, Runtime.getRuntime().availableProcessors() * 2);
         this.eventLoopGroup = transport.newEventLoopGroup(threads, "beacon-network");
+        watchdog.start(eventLoopGroup);
 
         if (config.onlineMode()) {
             authenticator.warmUp();
@@ -606,6 +608,7 @@ public final class BeaconProxy implements ProxyServer {
             });
             stopStep("plugins", plugins::disableAll);
             stopStep("scheduler", scheduler::shutdown);
+            stopStep("watchdog", watchdog::stop);
             stopStep("network threads", () -> {
                 if (eventLoopGroup != null) {
                     eventLoopGroup.shutdownGracefully(0, 2, TimeUnit.SECONDS).awaitUninterruptibly(5, TimeUnit.SECONDS);
@@ -718,6 +721,10 @@ public final class BeaconProxy implements ProxyServer {
 
     public QueueManager queue() {
         return queue;
+    }
+
+    public org.pnx.beacon.proxy.network.LoopWatchdog watchdog() {
+        return watchdog;
     }
 
     public RejoinManager rejoins() {

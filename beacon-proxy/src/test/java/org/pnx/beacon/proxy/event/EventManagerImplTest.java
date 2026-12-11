@@ -73,4 +73,22 @@ class EventManagerImplTest {
         });
         assertTrue(events.fire("nobody listens").isDone());
     }
+
+    @Test
+    void aHandlerThatNeverReturnsDoesNotHoldTheCaller() throws Exception {
+        EventManagerImpl events = new EventManagerImpl(Executors.newVirtualThreadPerTaskExecutor(), 200);
+        java.util.concurrent.CountDownLatch never = new java.util.concurrent.CountDownLatch(1);
+        events.subscribe(null, TestEvent.class, PostOrder.NORMAL, event -> {
+            try {
+                never.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        TestEvent event = new TestEvent();
+        long start = System.nanoTime();
+        assertSame(event, events.fire(event).get(5, TimeUnit.SECONDS));
+        assertTrue(System.nanoTime() - start < TimeUnit.SECONDS.toNanos(3));
+        never.countDown();
+    }
 }

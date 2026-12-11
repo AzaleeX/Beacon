@@ -29,14 +29,13 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.LongSupplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
  * Chat of the whole network as it goes through Beacon: network mutes, anti-spam, the word filter, command
- * rate limits, switch cooldowns, who ignores whom for private messages, social spy, announcements and the
+ * rate limits, switch cooldowns, who ignores whom for private messages, social spy and the
  * messages shown when a player joins or leaves the network. Mutes and ignore lists live in {@code chat.json}.
  */
 public final class ChatManager {
@@ -92,10 +91,9 @@ public final class ChatManager {
     private final Set<String> noMessages = ConcurrentHashMap.newKeySet();
     private final Set<String> spies = ConcurrentHashMap.newKeySet();
     private final Map<String, Activity> activity = new ConcurrentHashMap<>();
-    private volatile List<Pattern> filters = List.of();
+    /** Every blocked word in one pattern: a message is scanned once whatever the size of the list. */
+    private volatile Pattern filter;
     private volatile List<String> filterSource = List.of();
-    private long lastAnnouncement;
-    private int nextAnnouncement;
     private volatile boolean dirty;
     private final Set<String> staffMode = ConcurrentHashMap.newKeySet();
     private final java.util.concurrent.atomic.AtomicLong chatMessages = new java.util.concurrent.atomic.AtomicLong();
@@ -123,7 +121,6 @@ public final class ChatManager {
     /** Reads chat.json and listens for players joining and leaving the network. */
     public void start() {
         load();
-        lastAnnouncement = clock.getAsLong();
         proxy.getEventManager().subscribe(null, LoginEvent.class, PostOrder.LAST, event -> {
             if (!event.isCancelled() && !event.isServerSwitch()) {
                 onNetworkJoin(event.getPlayer());
@@ -165,22 +162,9 @@ public final class ChatManager {
                 .replace("{max}", Integer.toString(proxy.config().listener().maxPlayers()));
     }
 
-    /** Called every second: announcements, expired mutes, saving. */
+    /** Called every second: expired mutes, saving. */
     public void tick() {
         long now = clock.getAsLong();
-        BeaconConfig.Chat settings = settings();
-        List<String> announcements = settings.announcements();
-        if (settings.announceSeconds() > 0 && !announcements.isEmpty()
-                && now - lastAnnouncement >= settings.announceSeconds() * 1000L) {
-            lastAnnouncement = now;
-            int index = settings.announceRandom()
-                    ? ThreadLocalRandom.current().nextInt(announcements.size())
-                    : nextAnnouncement++ % announcements.size();
-            String message = announcements.get(index)
-                    .replace("{online}", Integer.toString(proxy.networkPlayerCount()))
-                    .replace("{max}", Integer.toString(proxy.config().listener().maxPlayers()));
-            proxy.getPlayers().forEach(player -> player.sendMessage(message));
-        }
         List<String> expired = new ArrayList<>();
         mutes.forEach((name, mute) -> {
             if (mute.expired(now)) {
@@ -238,27 +222,32 @@ public final class ChatManager {
 
     /** {@code message} with the blocked words masked. */
     public String filter(String message) {
-        List<Pattern> patterns = patterns();
-        if (patterns.isEmpty()) {
+        Pattern pattern = pattern();
+        if (pattern == null) {
             return message;
         }
-        String replacement = Matcher.quoteReplacement(settings().replacement());
-        String filtered = message;
-        for (Pattern pattern : patterns) {
-            filtered = pattern.matcher(filtered).replaceAll(replacement);
-        }
-        return filtered;
+        return pattern.matcher(message).replaceAll(Matcher.quoteReplacement(settings().replacement()));
     }
 
-    private List<Pattern> patterns() {
+    private Pattern pattern() {
         List<String> words = settings().blockedWords();
-        if (!words.equals(filterSource)) {
-            filters = words.stream()
-                    .map(word -> Pattern.compile("(?iu)(?<![\\p{L}\\p{N}])" + Pattern.quote(word) + "(?![\\p{L}\\p{N}])"))
-                    .toList();
+        // The list is replaced, never changed, on a reload: comparing the reference is enough.
+        if (words != filterSource) {
+            filter = compile(words);
             filterSource = words;
         }
-        return filters;
+        return filter;
+    }
+
+    /** One pattern for {@code words}, the longest first so a word is never cut by a shorter one it contains. */
+    static Pattern compile(List<String> words) {
+        List<String> sorted = words.stream().filter(word -> !word.isBlank()).distinct()
+                .sorted(java.util.Comparator.comparingInt(String::length).reversed()).toList();
+        if (sorted.isEmpty()) {
+            return null;
+        }
+        String alternatives = String.join("|", sorted.stream().map(Pattern::quote).toList());
+        return Pattern.compile("(?iu)(?<![\\p{L}\\p{N}])(?:" + alternatives + ")(?![\\p{L}\\p{N}])");
     }
 
     /**
