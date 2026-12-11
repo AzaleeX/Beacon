@@ -1,5 +1,7 @@
 package org.pnx.beacon.proxy.session;
 
+import org.cloudburstmc.math.vector.Vector3f;
+import org.cloudburstmc.protocol.bedrock.data.LevelEvent;
 import org.cloudburstmc.protocol.bedrock.data.payload.common.DimensionType;
 import org.cloudburstmc.protocol.bedrock.data.payload.list.PlayerListAddEntry;
 import org.cloudburstmc.protocol.bedrock.data.payload.list.PlayerListEntry;
@@ -11,6 +13,7 @@ import org.cloudburstmc.protocol.bedrock.packet.AddPlayerPacket;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
 import org.cloudburstmc.protocol.bedrock.packet.BossEventPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ChangeDimensionPacket;
+import org.cloudburstmc.protocol.bedrock.packet.LevelEventPacket;
 import org.cloudburstmc.protocol.bedrock.packet.MobEffectPacket;
 import org.cloudburstmc.protocol.bedrock.packet.PlayerListPacket;
 import org.cloudburstmc.protocol.bedrock.packet.RemoveActorPacket;
@@ -27,8 +30,8 @@ import java.util.UUID;
 
 /**
  * What a server put on the player's screen that the next server would not take away: entities, player
- * list entries, boss bars, scoreboard objectives, effects. A fast switch removes it all; the client keeps
- * its world otherwise. Also remembers the ids and dimension of the client's first world.
+ * list entries, boss bars, scoreboard objectives, effects, weather. A fast switch removes it all; the
+ * client keeps its world otherwise. Also remembers the ids and dimension of the client's first world.
  * <p>
  * Only used when fast switching is on; it reads the packets listed in {@link #TRACKED}.
  */
@@ -140,11 +143,22 @@ final class WorldTracker {
             remove.setEffectID(effect);
             packets.add(remove);
         }
+        // Rain and thunder stay on the client until told otherwise; the new server starts its own weather.
+        packets.add(weather(LevelEvent.STOP_RAINING));
+        packets.add(weather(LevelEvent.STOP_THUNDERSTORM));
         entities.clear();
         listed.clear();
         bossBars.clear();
         objectives.clear();
         effects.clear();
         return packets;
+    }
+
+    private static LevelEventPacket weather(LevelEvent event) {
+        LevelEventPacket packet = new LevelEventPacket();
+        packet.setType(event);
+        packet.setPosition(Vector3f.ZERO);
+        packet.setData(0);
+        return packet;
     }
 }

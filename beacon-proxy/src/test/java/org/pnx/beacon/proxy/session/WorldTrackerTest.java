@@ -1,0 +1,84 @@
+package org.pnx.beacon.proxy.session;
+
+import org.cloudburstmc.protocol.bedrock.data.LevelEvent;
+import org.cloudburstmc.protocol.bedrock.data.payload.boss.BossEventUpdateType;
+import org.cloudburstmc.protocol.bedrock.data.payload.list.PlayerListAddEntry;
+import org.cloudburstmc.protocol.bedrock.data.payload.list.PlayerListRemoveEntry;
+import org.cloudburstmc.protocol.bedrock.packet.AddActorPacket;
+import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
+import org.cloudburstmc.protocol.bedrock.packet.BossEventPacket;
+import org.cloudburstmc.protocol.bedrock.packet.LevelEventPacket;
+import org.cloudburstmc.protocol.bedrock.packet.MobEffectPacket;
+import org.cloudburstmc.protocol.bedrock.packet.PlayerListPacket;
+import org.cloudburstmc.protocol.bedrock.packet.RemoveActorPacket;
+import org.cloudburstmc.protocol.bedrock.packet.RemoveObjectivePacket;
+import org.cloudburstmc.protocol.bedrock.packet.SetDisplayObjectivePacket;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class WorldTrackerTest {
+
+    @Test
+    void clearTakesTheOldServersThingsOffTheScreen() {
+        WorldTracker tracker = new WorldTracker();
+        tracker.clientRuntimeId = 1;
+        tracker.clientUniqueId = 1;
+
+        tracker.observe(addActor(1)); // the player itself: never removed
+        tracker.observe(addActor(7));
+        tracker.observe(addActor(8));
+        RemoveActorPacket gone = new RemoveActorPacket();
+        gone.setTargetActorID(8);
+        tracker.observe(gone);
+
+        UUID listed = UUID.randomUUID();
+        PlayerListPacket list = new PlayerListPacket();
+        PlayerListAddEntry add = new PlayerListAddEntry();
+        add.setUuid(listed);
+        list.getEntries().add(add);
+        tracker.observe(list);
+
+        BossEventPacket boss = new BossEventPacket();
+        boss.setTargetActorID(42);
+        boss.setEventType(BossEventUpdateType.ADD);
+        tracker.observe(boss);
+
+        SetDisplayObjectivePacket objective = new SetDisplayObjectivePacket();
+        objective.setObjectiveName("sidebar");
+        tracker.observe(objective);
+
+        MobEffectPacket effect = new MobEffectPacket();
+        effect.setTargetRuntimeID(1);
+        effect.setEvent(MobEffectPacket.Event.ADD);
+        effect.setEffectID(3);
+        tracker.observe(effect);
+
+        List<BedrockPacket> clear = tracker.clear();
+
+        assertEquals(List.of(7L), clear.stream().filter(RemoveActorPacket.class::isInstance)
+                .map(p -> ((RemoveActorPacket) p).getTargetActorID()).toList());
+        assertTrue(clear.stream().anyMatch(p -> p instanceof PlayerListPacket l
+                && l.getEntries().getFirst() instanceof PlayerListRemoveEntry r && r.getUuid().equals(listed)));
+        assertTrue(clear.stream().anyMatch(p -> p instanceof BossEventPacket b && b.getTargetActorID() == 42
+                && b.getEventType() == BossEventUpdateType.REMOVE));
+        assertTrue(clear.stream().anyMatch(p -> p instanceof RemoveObjectivePacket r && r.getObjectiveName().equals("sidebar")));
+        assertTrue(clear.stream().anyMatch(p -> p instanceof MobEffectPacket m && m.getEffectID() == 3
+                && m.getEvent() == MobEffectPacket.Event.REMOVE));
+        assertTrue(clear.stream().anyMatch(p -> p instanceof LevelEventPacket l && l.getType() == LevelEvent.STOP_RAINING));
+        assertTrue(clear.stream().anyMatch(p -> p instanceof LevelEventPacket l && l.getType() == LevelEvent.STOP_THUNDERSTORM));
+
+        // Everything was forgotten: a second switch only resets the weather.
+        assertEquals(2, tracker.clear().size());
+    }
+
+    private static AddActorPacket addActor(long id) {
+        AddActorPacket packet = new AddActorPacket();
+        packet.setTargetActorID(id);
+        return packet;
+    }
+}

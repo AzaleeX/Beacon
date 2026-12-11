@@ -531,36 +531,70 @@ public final class BeaconProxy implements ProxyServer {
                 break;
             }
         }
-        for (Channel listener : listeners) {
-            listener.close().awaitUninterruptibly(5, TimeUnit.SECONDS);
-        }
-        if (netherNet != null) {
-            netherNet.stop();
-        }
-        maintenance.shutdown();
-        scaling.shutdown();
-        cluster.stop();
-        link.stop();
-        dataStore.saveIfChanged();
-        accounts.saveIfChanged();
-        database.close();
-        ApiServer server = api;
-        if (server != null) {
-            server.stop();
-        }
         try {
-            events.fire(new ProxyShutdownEvent()).get(10, TimeUnit.SECONDS);
-        } catch (Exception e) {
-            LOGGER.warn("Shutdown event handlers did not finish in time", e);
+            for (Channel listener : listeners) {
+                stopStep("listener", () -> listener.close().awaitUninterruptibly(5, TimeUnit.SECONDS));
+            }
+            stopStep("NetherNet", () -> {
+                if (netherNet != null) {
+                    netherNet.stop();
+                }
+            });
+            // Plugins hear about the shutdown while the database, the link and the API still work.
+            stopStep("shutdown event handlers", () -> {
+                try {
+                    events.fire(new ProxyShutdownEvent()).get(10, TimeUnit.SECONDS);
+                } catch (java.util.concurrent.TimeoutException e) {
+                    LOGGER.warn("Shutdown event handlers did not finish within 10 seconds");
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                } catch (java.util.concurrent.ExecutionException e) {
+                    LOGGER.warn("A shutdown event handler failed", e.getCause());
+                }
+            });
+            stopStep("maintenance", maintenance::shutdown);
+            stopStep("auto scaling", () -> {
+                if (scaling != null) {
+                    scaling.shutdown();
+                }
+            });
+            stopStep("cluster", cluster::stop);
+            stopStep("Beacon link", link::stop);
+            stopStep("shared data", dataStore::saveIfChanged);
+            stopStep("accounts", accounts::saveIfChanged);
+            stopStep("database", () -> {
+                if (database != null) {
+                    database.close();
+                }
+            });
+            stopStep("API", () -> {
+                ApiServer server = api;
+                if (server != null) {
+                    server.stop();
+                }
+            });
+            stopStep("plugins", plugins::disableAll);
+            stopStep("scheduler", scheduler::shutdown);
+            stopStep("network threads", () -> {
+                if (eventLoopGroup != null) {
+                    eventLoopGroup.shutdownGracefully(0, 2, TimeUnit.SECONDS).awaitUninterruptibly(5, TimeUnit.SECONDS);
+                }
+            });
+            stopStep("background tasks", blockingExecutor::shutdownNow);
+        } finally {
+            // Whatever failed above, the launcher must not wait forever.
+            LOGGER.info("Beacon stopped");
+            stopped.countDown();
         }
-        plugins.disableAll();
-        scheduler.shutdown();
-        if (eventLoopGroup != null) {
-            eventLoopGroup.shutdownGracefully(0, 2, TimeUnit.SECONDS).awaitUninterruptibly(5, TimeUnit.SECONDS);
+    }
+
+    /** One step of the shutdown: a failure is logged and the next steps still run. */
+    private static void stopStep(String name, Runnable step) {
+        try {
+            step.run();
+        } catch (Throwable t) {
+            LOGGER.warn("Could not stop the {} cleanly", name, t);
         }
-        blockingExecutor.shutdownNow();
-        LOGGER.info("Beacon stopped");
-        stopped.countDown();
     }
 
     public void awaitShutdown() {

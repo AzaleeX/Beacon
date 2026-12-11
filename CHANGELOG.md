@@ -55,6 +55,16 @@ server software, serving RakNet and NetherNet (WebRTC) players from one address.
 
 ### Fixed
 
+- Fast switch: a server that refuses the player before taking them over (full, whitelist, ban, down) no
+  longer sends them away through a reconnect, which could drop them off the network; they stay where they
+  are and see why.
+- Fast switch: a player leaving during a switch no longer leaves a ghost connection on the target server.
+- Fast switch: rain and thunder of the previous server no longer stay on the client.
+- Fast switch: the packets held during the dimension change are capped; a client stuck there falls back
+  to a reconnect instead of using memory without limit.
+- A server transferring a player to a host name no longer resolves it on the network thread.
+- A failing step while stopping (database, NetherNet, plugin) no longer stops the rest of the shutdown or
+  leaves the process hanging; plugins get `ProxyShutdownEvent` while the database and the API still work.
 - NetherNet media now binds `nethernet.webrtc-port`; it used ephemeral UDP ports before, which no port
   forward covers.
 

@@ -46,4 +46,18 @@ class SessionUnitTest {
         assertFalse(tickets.has("b"));
         assertTrue(tickets.take("b").isEmpty());
     }
+
+    @Test
+    void transfersMatchServersWithoutBlockingLookups() throws Exception {
+        InetSocketAddress byIp = new InetSocketAddress("127.0.0.1", 19133);
+        InetSocketAddress byName = InetSocketAddress.createUnresolved("survival.internal", 19134);
+
+        assertTrue(ProxiedPlayer.sameAddress(byIp, "127.0.0.1", 19133, null), "same IP literal");
+        assertFalse(ProxiedPlayer.sameAddress(byIp, "127.0.0.1", 19140, null), "other port");
+        assertTrue(ProxiedPlayer.sameAddress(byName, "SURVIVAL.internal", 19134, null), "configured host name, any case");
+        // A host name needs its lookup, which is done off the player's loop and passed in.
+        assertFalse(ProxiedPlayer.sameAddress(byIp, "localhost-alias", 19133, null));
+        assertTrue(ProxiedPlayer.sameAddress(byIp, "localhost-alias", 19133, java.net.InetAddress.getByName("127.0.0.1")));
+        assertFalse(ProxiedPlayer.sameAddress(byName, "10.0.0.5", 19134, null), "unresolved server, other host");
+    }
 }

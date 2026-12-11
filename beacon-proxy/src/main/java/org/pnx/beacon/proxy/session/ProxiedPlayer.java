@@ -10,16 +10,11 @@ import org.cloudburstmc.protocol.bedrock.data.payload.text.MessageAndParams;
 import org.cloudburstmc.protocol.bedrock.data.payload.text.MessageOnly;
 import org.cloudburstmc.protocol.bedrock.data.payload.text.TextPacketBody;
 import org.cloudburstmc.protocol.bedrock.netty.BedrockPacketWrapper;
-import org.cloudburstmc.protocol.common.util.VarInts;
 import org.cloudburstmc.math.vector.Vector3f;
 import org.cloudburstmc.math.vector.Vector3i;
 import org.cloudburstmc.protocol.bedrock.data.PlayStatus;
 import org.cloudburstmc.protocol.bedrock.data.PlayerActionType;
 import org.cloudburstmc.protocol.bedrock.data.PlayerRespawnState;
-import org.cloudburstmc.protocol.bedrock.data.payload.chunk.HeightMapDataType;
-import org.cloudburstmc.protocol.bedrock.data.payload.chunk.SubChunkHeightmapData;
-import org.cloudburstmc.protocol.bedrock.data.payload.chunk.SubChunkPacketData;
-import org.cloudburstmc.protocol.bedrock.data.payload.chunk.SubChunkRequestResult;
 import org.cloudburstmc.protocol.bedrock.data.ResourcePackResponse;
 import org.cloudburstmc.protocol.bedrock.data.ServerboundLoadingScreenPacketType;
 import org.cloudburstmc.protocol.bedrock.data.payload.common.DimensionType;
@@ -32,7 +27,6 @@ import org.cloudburstmc.protocol.bedrock.packet.MovePlayerPacket;
 import org.cloudburstmc.protocol.bedrock.packet.NetworkChunkPublisherUpdatePacket;
 import org.cloudburstmc.protocol.bedrock.packet.PlayStatusPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ServerboundLoadingScreenPacket;
-import org.cloudburstmc.protocol.bedrock.packet.SubChunkPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SubChunkRequestPacket;
 import org.cloudburstmc.protocol.bedrock.packet.PlayerActionPacket;
 import org.cloudburstmc.protocol.bedrock.packet.RequestChunkRadiusPacket;
@@ -45,7 +39,6 @@ import org.cloudburstmc.protocol.bedrock.packet.SetPlayerGameTypePacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetTimePacket;
 import org.cloudburstmc.protocol.bedrock.packet.StartGamePacket;
 import org.cloudburstmc.protocol.bedrock.packet.StopSoundPacket;
-import io.netty.buffer.Unpooled;
 import org.cloudburstmc.math.vector.Vector2f;
 import org.cloudburstmc.protocol.bedrock.data.GameType;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
@@ -250,12 +243,16 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
                 if (error == null) {
                     return;
                 }
-                if (backend == connection) {
+                // The future may complete on another thread: the player's state is only touched on its loop.
+                loop.execute(() -> {
+                    if (backend != connection) {
+                        return; // Superseded, or the player left.
+                    }
                     backend = null;
-                }
-                String reason = error.getMessage();
-                LOGGER.info("{} could not connect to {}: {}", getName(), chosen.getName(), reason);
-                loop.execute(() -> attempt(candidates, reason));
+                    String reason = describe(error);
+                    LOGGER.info("{} could not connect to {}: {}", getName(), chosen.getName(), reason);
+                    attempt(candidates, reason);
+                });
             });
         }, loop);
     }
@@ -622,30 +619,76 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
         // A backend plugin sending the player to another server of this network: route it through the proxy
         // so the player keeps going through Beacon. The protocol library decodes the port as a signed short.
         int port = transfer.getServerPort() & 0xFFFF;
-        Optional<BackendServerImpl> target = proxy.servers().all().stream()
-                .filter(server -> sameAddress(server.getInfo().address(), transfer.getServerAddress(), port))
-                .findFirst();
+        String host = transfer.getServerAddress();
+        Optional<BackendServerImpl> target = findServer(host, port, null);
         if (target.isPresent()) {
-            LOGGER.info("{} was transferred by {} to {}", getName(), connection.server().getName(), target.get().getName());
-            connect(target.get());
-        } else {
-            client.forward(wrapper);
-            client.flush();
+            transferredTo(connection, target.get());
+            return;
         }
+        // A host name: resolving it may block, so not on the player's loop.
+        BedrockPacketWrapper held = wrapper.retain();
+        CompletableFuture.supplyAsync(() -> resolve(host), proxy.blockingExecutor()).whenCompleteAsync((resolved, error) -> {
+            try {
+                if (connection != backend || !connected) {
+                    return;
+                }
+                Optional<BackendServerImpl> resolvedTarget = resolved == null ? Optional.empty() : findServer(host, port, resolved);
+                if (resolvedTarget.isPresent()) {
+                    transferredTo(connection, resolvedTarget.get());
+                } else {
+                    // Not a server of this network: the client leaves for it.
+                    client.forward(held);
+                    client.flush();
+                }
+            } finally {
+                held.release();
+            }
+        }, loop);
     }
 
-    private static boolean sameAddress(InetSocketAddress server, String host, int port) {
+    private void transferredTo(BackendConnection connection, BackendServerImpl target) {
+        LOGGER.info("{} was transferred by {} to {}", getName(), connection.server().getName(), target.getName());
+        connect(target);
+    }
+
+    /** The server at {@code host:port}, by its configured host, its address, or {@code resolved} when given. */
+    private Optional<BackendServerImpl> findServer(String host, int port, InetAddress resolved) {
+        return proxy.servers().all().stream()
+                .filter(server -> sameAddress(server.getInfo().address(), host, port, resolved))
+                .findFirst();
+    }
+
+    static boolean sameAddress(InetSocketAddress server, String host, int port, InetAddress resolved) {
         if (server.getPort() != port || host == null) {
             return false;
         }
         if (server.getHostString().equalsIgnoreCase(host)) {
             return true;
         }
-        try {
-            return server.getAddress() != null && server.getAddress().equals(InetAddress.getByName(host));
-        } catch (UnknownHostException e) {
+        InetAddress serverAddress = server.getAddress();
+        if (serverAddress == null) {
             return false;
         }
+        if (resolved != null) {
+            return serverAddress.equals(resolved);
+        }
+        // An IP literal is compared without a lookup; a host name waits for its resolution.
+        return host.equals(serverAddress.getHostAddress());
+    }
+
+    private static InetAddress resolve(String host) {
+        try {
+            return host == null ? null : InetAddress.getByName(host);
+        } catch (UnknownHostException e) {
+            return null;
+        }
+    }
+
+    /** A readable reason from a failed connection future. */
+    private static String describe(Throwable error) {
+        Throwable cause = error instanceof java.util.concurrent.CompletionException && error.getCause() != null
+                ? error.getCause() : error;
+        return cause.getMessage() == null ? cause.getClass().getSimpleName() : cause.getMessage();
     }
 
     @Override
@@ -653,7 +696,7 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
         FastTransfer fast = fastTransfer;
         if (fast != null && connection == fast.connection && connection != backend) {
             // The new server dropped the player before taking them over: they stay where they are.
-            fast.fail(reason);
+            fast.refuse(reason);
             return;
         }
         if (connection != backend) {
@@ -811,6 +854,8 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
             DONE
         }
 
+        /** The new server's packets kept during the first dimension change, at most: past it the switch fails. */
+        private static final int MAX_HELD_PACKETS = 8192;
         /** Radius of the empty chunks shown during a dimension change, as in WaterdogPE. */
         private static final int EMPTY_CHUNK_RADIUS = 3;
         /** How far from the spawn the client waits during the first dimension change. */
@@ -860,7 +905,8 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
             this.timeout = loop.schedule(() -> fail("timed out"), config.transfer().fastTimeoutSeconds(), TimeUnit.SECONDS);
             connection.ready().whenComplete((ignored, error) -> {
                 if (error != null) {
-                    loop.execute(() -> fail(error.getMessage()));
+                    // Refused at login (full, whitelist, ban, down): the player stays on the old server.
+                    loop.execute(() -> refuse(describe(error)));
                 }
             });
         }
@@ -915,7 +961,7 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
                 // The intermediate dimension is the proxy's: its sub-chunks are all air. A late request for the
                 // old world is dropped: answering it would put air into the new world's chunks.
                 if (request.getDimensionType().equals(tracker.dimension)) {
-                    client.send(airSubChunks(request));
+                    client.send(EmptyWorld.airSubChunks(request));
                     client.flush();
                 }
                 return true;
@@ -987,6 +1033,10 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
                     && decode(wrapper) instanceof PlayStatusPacket status && status.getStatus() == PlayStatus.PLAYER_SPAWN;
             boolean hold = phase == Phase.FIRST_CHANGE;
             if (hold) {
+                if (held.size() >= MAX_HELD_PACKETS) {
+                    fail("the client took too long to change dimension (" + held.size() + " packets waiting)");
+                    return true;
+                }
                 held.add(wrapper.retain());
             }
             if (playerSpawn) {
@@ -1055,9 +1105,9 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
             radius.setMaxChunkRadius(chunkRadius);
             connection.send(radius);
 
-            DimensionType current = tracker.dimension == null ? OVERWORLD : tracker.dimension;
+            DimensionType current = tracker.dimension == null ? EmptyWorld.OVERWORLD : tracker.dimension;
             DimensionType first = !current.equals(targetDimension) ? targetDimension
-                    : current.equals(OVERWORLD) ? NETHER : OVERWORLD;
+                    : current.equals(EmptyWorld.OVERWORLD) ? EmptyWorld.NETHER : EmptyWorld.OVERWORLD;
             tracker.dimension = first;
             phase = Phase.FIRST_CHANGE;
             if (!first.equals(targetDimension)) {
@@ -1140,7 +1190,7 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
                 int centerZ = position.getFloorZ() >> 4;
                 for (int x = -EMPTY_CHUNK_RADIUS; x <= EMPTY_CHUNK_RADIUS; x++) {
                     for (int z = -EMPTY_CHUNK_RADIUS; z <= EMPTY_CHUNK_RADIUS; z++) {
-                        client.send(emptyChunkPacket(centerX + x, centerZ + z, dimension, subChunkRequests));
+                        client.send(EmptyWorld.emptyChunkPacket(centerX + x, centerZ + z, dimension, subChunkRequests));
                     }
                 }
             }
@@ -1196,6 +1246,30 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
             }
         }
 
+        /**
+         * The new server refused the player before taking them over (kicked at login, unreachable): they
+         * keep playing where they are, told why. Reconnecting would send them to a server that refuses them
+         * and, when the first server was the only one, off the network.
+         */
+        void refuse(String reason) {
+            if (fastTransfer != this) {
+                return;
+            }
+            if (backend == connection) {
+                fail(reason); // Already taken over: nothing to go back to.
+                return;
+            }
+            fastTransfer = null;
+            timeout.cancel(false);
+            releaseHeld();
+            connection.close("Switch refused");
+            LOGGER.info("{} could not switch to {} ({}); staying on {}", getName(), target.getName(), reason,
+                    currentServer == null ? "the current server" : currentServer.getName());
+            if (connected) {
+                sendMessage(proxy.config().messages().get("kicked", "server", target.getName(), "reason", reason));
+            }
+        }
+
         /** The player's server connection was lost: the usual fallback takes over. */
         void abandon() {
             timeout.cancel(false);
@@ -1223,107 +1297,15 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
         }
     }
 
-    private static final DimensionType OVERWORLD = DimensionType.from(0);
-    private static final DimensionType NETHER = DimensionType.from(1);
-    private static final ByteBuf EMPTY_OVERWORLD_CHUNK = emptyChunk(24);
-    private static final ByteBuf EMPTY_NETHER_CHUNK = emptyChunk(8);
-    private static final ByteBuf EMPTY_END_CHUNK = emptyChunk(16);
-
-    /** An empty chunk to land on during a dimension change, sent the way the server sends its chunks. */
-    /**
-     * Reads from a chunk's header whether its sub-chunks are to be requested, without decoding it: chunk x, z,
-     * dimension, sub-chunk count, then the request limit, present only in request mode.
-     */
+    /** Whether a relayed chunk asks for its sub-chunks; see {@link EmptyWorld#requestsSubChunks(ByteBuf)}. */
     private boolean requestsSubChunks(BedrockPacketWrapper wrapper) {
         ByteBuf buffer = wrapper.getPacketBuffer().duplicate();
         try {
             buffer.skipBytes(wrapper.getHeaderLength());
-            return requestsSubChunks(buffer);
+            return EmptyWorld.requestsSubChunks(buffer);
         } catch (RuntimeException e) {
             return subChunkRequests;
         }
-    }
-
-    static boolean requestsSubChunks(ByteBuf chunk) {
-        for (int i = 0; i < 4; i++) {
-            VarInts.readUnsignedInt(chunk);
-        }
-        return chunk.readBoolean();
-    }
-
-    static LevelChunkPacket emptyChunkPacket(int x, int z, DimensionType dimension, boolean subChunkRequests) {
-        LevelChunkPacket chunk = new LevelChunkPacket();
-        chunk.setChunkX(x);
-        chunk.setChunkZ(z);
-        chunk.setDimension(dimension);
-        if (subChunkRequests) {
-            // The client sticks to how the server sends chunks: mixing both modes stalls it.
-            // A request limit of 0 tells it there is no sub-chunk to ask for.
-            chunk.setSubChunksCount(0);
-            chunk.setClientNeedsToRequestSubChunks(true);
-            chunk.setClientRequestSubChunkLimit(0);
-            chunk.setSerializedChunkData(emptyChunkColumn(dimension));
-        } else {
-            chunk.setSubChunksCount(1);
-            chunk.setSerializedChunkData(emptyChunk(dimension));
-        }
-        return chunk;
-    }
-
-    /** Answers a sub-chunk request of the intermediate dimension, as WaterdogPE does: nothing but air. */
-    static SubChunkPacket airSubChunks(SubChunkRequestPacket request) {
-        SubChunkPacket response = new SubChunkPacket();
-        response.setDimensionType(request.getDimensionType());
-        response.setCacheEnabled(false);
-        response.setCenterPos(request.getCenterPos());
-        List<Vector3i> offsets = request.getSubChunkPosOffsetList().isEmpty()
-                ? List.of(Vector3i.ZERO) : request.getSubChunkPosOffsetList();
-        for (Vector3i offset : offsets) {
-            SubChunkHeightmapData heightMap = new SubChunkHeightmapData();
-            heightMap.setHeightMapType(HeightMapDataType.NO_DATA);
-            heightMap.setRenderHeightMapType(HeightMapDataType.NO_DATA);
-            SubChunkPacketData data = new SubChunkPacketData();
-            data.setSubChunkPosOffset(offset);
-            data.setSubChunkRequestResult(SubChunkRequestResult.SUCCESS_ALL_AIR);
-            data.setHeightMapData(heightMap);
-            response.getSubChunkData().add(data);
-        }
-        return response;
-    }
-
-    private static ByteBuf emptyChunk(DimensionType dimension) {
-        ByteBuf chunk = switch (dimension.getValue()) {
-            case 1 -> EMPTY_NETHER_CHUNK;
-            case 2 -> EMPTY_END_CHUNK;
-            default -> EMPTY_OVERWORLD_CHUNK;
-        };
-        return chunk.duplicate();
-    }
-
-    /** An empty chunk sent in sub-chunk request mode: only its biomes and border blocks, no sub-chunk. */
-    private static ByteBuf emptyChunkColumn(DimensionType dimension) {
-        // A slice, not skipBytes: the codec writes a buffer up to its writer index from its reader index.
-        ByteBuf chunk = emptyChunk(dimension);
-        return chunk.slice(2, chunk.readableBytes() - 2);
-    }
-
-    /**
-     * An empty chunk the client accepts, the one WaterdogPE sends: a single air sub-chunk, then the biomes,
-     * one section per 16 blocks of the dimension's height, then no border blocks.
-     */
-    private static ByteBuf emptyChunk(int biomeSections) {
-        ByteBuf buffer = Unpooled.buffer();
-        buffer.writeByte(8); // sub-chunk version
-        buffer.writeByte(0); // no block storage: all air
-        buffer.writeByte((1 << 1) | 1); // biomes: one bit per block, runtime ids
-        buffer.writeZero(512); // 4096 blocks, 32 per word
-        buffer.writeByte(2); // palette size 1 (zigzag varint)
-        buffer.writeByte(0); // biome 0
-        for (int i = 1; i < biomeSections; i++) {
-            buffer.writeByte((127 << 1) | 1); // same biomes as the section below
-        }
-        buffer.writeByte(0); // no border blocks
-        return Unpooled.unreleasableBuffer(buffer.asReadOnly());
     }
 
     @Override
@@ -1361,6 +1343,9 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
             return;
         }
         connected = false;
+        if (fastTransfer != null) {
+            fastTransfer.abandon(); // Closes the new server's connection and frees the packets it held.
+        }
         if (backend != null) {
             backend.close("Player disconnected");
             backend = null;

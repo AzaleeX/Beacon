@@ -25,19 +25,19 @@ class FastTransferPacketsTest {
 
     @Test
     void emptyChunksMatchTheServersChunkMode() {
-        LevelChunkPacket requested = roundTrip(ProxiedPlayer.emptyChunkPacket(3, -4, DimensionType.from(0), true));
+        LevelChunkPacket requested = roundTrip(EmptyWorld.emptyChunkPacket(3, -4, DimensionType.from(0), true));
         assertTrue(requested.isClientNeedsToRequestSubChunks());
         assertEquals(0, requested.getClientRequestSubChunkLimit());
         assertEquals(0, requested.getSubChunksCount());
         assertEquals(3, requested.getChunkX());
         assertEquals(-4, requested.getChunkZ());
 
-        LevelChunkPacket inline = roundTrip(ProxiedPlayer.emptyChunkPacket(0, 0, DimensionType.from(0), false));
+        LevelChunkPacket inline = roundTrip(EmptyWorld.emptyChunkPacket(0, 0, DimensionType.from(0), false));
         assertFalse(inline.isClientNeedsToRequestSubChunks());
         assertEquals(1, inline.getSubChunksCount());
         // Request mode leaves out the sub-chunk (version and storage count bytes), nothing else.
-        assertEquals(ProxiedPlayer.emptyChunkPacket(0, 0, DimensionType.from(0), false).getSerializedChunkData().readableBytes() - 2,
-                ProxiedPlayer.emptyChunkPacket(0, 0, DimensionType.from(0), true).getSerializedChunkData().readableBytes());
+        assertEquals(EmptyWorld.emptyChunkPacket(0, 0, DimensionType.from(0), false).getSerializedChunkData().readableBytes() - 2,
+                EmptyWorld.emptyChunkPacket(0, 0, DimensionType.from(0), true).getSerializedChunkData().readableBytes());
     }
 
     @Test
@@ -45,8 +45,8 @@ class FastTransferPacketsTest {
         for (boolean requested : new boolean[]{true, false}) {
             ByteBuf encoded = Unpooled.buffer();
             CODEC.tryEncode(CODEC.createHelper(), encoded,
-                    ProxiedPlayer.emptyChunkPacket(-300, 70000, DimensionType.from(0), requested));
-            assertEquals(requested, ProxiedPlayer.requestsSubChunks(encoded));
+                    EmptyWorld.emptyChunkPacket(-300, 70000, DimensionType.from(0), requested));
+            assertEquals(requested, EmptyWorld.requestsSubChunks(encoded));
         }
     }
 
@@ -58,7 +58,7 @@ class FastTransferPacketsTest {
         request.getSubChunkPosOffsetList().add(Vector3i.from(0, 0, 0));
         request.getSubChunkPosOffsetList().add(Vector3i.from(1, -1, 0));
 
-        SubChunkPacket response = roundTrip(ProxiedPlayer.airSubChunks(request));
+        SubChunkPacket response = roundTrip(EmptyWorld.airSubChunks(request));
         assertEquals(Vector3i.from(10, 4, -2), response.getCenterPos());
         assertEquals(2, response.getSubChunkData().size());
         response.getSubChunkData().forEach(data ->
