@@ -31,7 +31,7 @@ final class ConfigMigrator {
      * Sections added after the first release. Only these are appended: a section the user removed on
      * purpose (a server, the try list...) is never brought back with values they did not choose.
      */
-    private static final List<String> ADDED_SECTIONS = List.of("groups", "routing", "firewall", "maintenance", "api", "console", "link", "queue", "accounts", "cluster", "scaling", "nethernet", "pairing", "database", "motds");
+    private static final List<String> ADDED_SECTIONS = List.of("groups", "routing", "firewall", "maintenance", "api", "console", "link", "queue", "accounts", "cluster", "scaling", "nethernet", "pairing", "database", "motds", "chat");
 
     private ConfigMigrator() {
     }

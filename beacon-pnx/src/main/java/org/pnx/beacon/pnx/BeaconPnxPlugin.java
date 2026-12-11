@@ -15,6 +15,8 @@ import org.powernukkitx.event.player.PlayerCommandPreprocessEvent;
 import org.powernukkitx.event.player.PlayerDropItemEvent;
 import org.powernukkitx.event.player.PlayerInteractEvent;
 import org.powernukkitx.event.player.PlayerJoinEvent;
+import org.powernukkitx.command.Command;
+import org.powernukkitx.command.CommandSender;
 import org.powernukkitx.event.player.PlayerLoginEvent;
 import org.powernukkitx.event.player.PlayerMoveEvent;
 import org.powernukkitx.event.player.PlayerQuitEvent;
@@ -106,6 +108,55 @@ public final class BeaconPnxPlugin extends PluginBase implements Listener {
     public static Optional<ForwardingData> getForwardingData(Player player) {
         BeaconPnxPlugin plugin = instance;
         return plugin == null ? Optional.empty() : Optional.ofNullable(plugin.forwarded.get(player.getUniqueId()));
+    }
+
+    /**
+     * The server {@code player} came from when Beacon moved them here from another server of the
+     * network; empty when they joined the network on this server (or the proxy did not say).
+     */
+    public static Optional<String> getPreviousServer(Player player) {
+        return getForwardingData(player).filter(ForwardingData::switching).map(ForwardingData::fromServer)
+                .filter(name -> !name.isEmpty());
+    }
+
+    /** Whether {@code player} came from another server of the network rather than joining it here. */
+    public static boolean hasSwitchedIn(Player player) {
+        return getForwardingData(player).map(ForwardingData::switching).orElse(false);
+    }
+
+    @Override
+    public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (!command.getName().equalsIgnoreCase("beaconpnx")) {
+            return false;
+        }
+        if (args.length >= 2 && args[0].equalsIgnoreCase("player")) {
+            Player player = getServer().getPlayerExact(args[1]);
+            ForwardingData data = player == null ? null : forwarded.get(player.getUniqueId());
+            if (data == null) {
+                sender.sendMessage("§c" + args[1] + " is not online through Beacon.");
+                return true;
+            }
+            sender.sendMessage(String.join("\n",
+                    "§b§l" + data.name() + " §r§8(" + (data.online() ? "Xbox Live" : "offline") + ")",
+                    " §8» §7Address §f" + data.address() + ":" + data.port(),
+                    " §8» §7XUID §f" + (data.xuid().isEmpty() ? "-" : data.xuid()) + "   §7UUID §f" + data.uuid(),
+                    " §8» §7Came " + (data.switching()
+                            ? "from §6" + (data.fromServer().isEmpty() ? "another server" : data.fromServer())
+                            : "§fstraight into the network"),
+                    " §8» §7Frozen " + (frozen.contains(data.uuid()) ? "§cyes" : "§ano")));
+            return true;
+        }
+        BeaconLink current = link;
+        sender.sendMessage(String.join("\n",
+                "§b§lBeacon-PNX §r§f" + getDescription().getVersion(),
+                " §8» §7Forwarding " + (secret == null ? "§cno secret" : "§aready")
+                        + (requireForwarding ? " §8(required)" : " §e(optional)"),
+                " §8» §7Link " + (current == null ? "§8off"
+                        : current.isConnected() ? "§aconnected §8as §f" + current.getServerName().orElse("?") : "§econnecting"),
+                " §8» §7Players through Beacon §f" + forwarded.size() + "   §7Frozen §f" + frozen.size(),
+                " §8» §7Hide switch messages " + (hideSwitchMessages ? "§aon" : "§8off"),
+                "§8/beaconpnx player <name> for one player"));
+        return true;
     }
 
     @Override

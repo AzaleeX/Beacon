@@ -85,6 +85,12 @@ final class ApiHandler extends SimpleChannelInboundHandler<Object> {
             return;
         }
         QueryStringDecoder uri = new QueryStringDecoder(request.uri());
+        if (uri.path().equals("/api/health") && request.method().equals(HttpMethod.GET)) {
+            // For load balancers and container health checks: no token, nothing private.
+            send(ctx, request, Reply.ok(Map.of("status", "ok", "players", proxy.getPlayerCount(),
+                    "uptimeSeconds", proxy.getUptime().toSeconds())));
+            return;
+        }
         if (!authorized(request, uri)) {
             send(ctx, request, Reply.error(HttpResponseStatus.UNAUTHORIZED, "missing or wrong token"));
             return;
@@ -148,6 +154,7 @@ final class ApiHandler extends SimpleChannelInboundHandler<Object> {
             case "/api/broadcast" -> post ? broadcast(body) : methodNotAllowed();
             case "/api/maintenance" -> post ? maintenance(body) : methodNotAllowed();
             case "/api/command" -> post ? command(body) : methodNotAllowed();
+            case "/api/mutes" -> get ? Reply.ok(proxy.chat().mutes()) : post ? mute(body) : methodNotAllowed();
             default -> {
                 if (parts.length == 4 && path.startsWith("/api/players/") && get) {
                     yield proxy.getPlayer(parts[3]).<Reply>map(player -> Reply.ok(server.player(player)))
@@ -165,6 +172,11 @@ final class ApiHandler extends SimpleChannelInboundHandler<Object> {
                     yield proxy.getMessenger().dispatchCommand(target.get(), command)
                             ? Reply.ok(Map.of("sent", true))
                             : Reply.error(HttpResponseStatus.CONFLICT, "server not linked");
+                }
+                if (parts.length == 4 && path.startsWith("/api/mutes/") && method.equals(HttpMethod.DELETE)) {
+                    String target = QueryStringDecoder.decodeComponent(parts[3]);
+                    yield proxy.chat().unmute(target) ? Reply.ok(Map.of("unmuted", target))
+                            : Reply.error(HttpResponseStatus.NOT_FOUND, target + " is not muted");
                 }
                 if (parts.length == 4 && path.startsWith("/api/bans/") && method.equals(HttpMethod.DELETE)) {
                     String target = QueryStringDecoder.decodeComponent(parts[3]);
@@ -201,16 +213,40 @@ final class ApiHandler extends SimpleChannelInboundHandler<Object> {
                 player.get().sendMessage(string(body, "message"));
                 yield Reply.ok(Map.of("sent", true));
             }
+            case "title" -> {
+                if (string(body, "title").isEmpty()) {
+                    yield Reply.error(HttpResponseStatus.BAD_REQUEST, "title is required");
+                }
+                player.get().sendTitle(string(body, "title"), string(body, "subtitle"), 10, 70, 20);
+                yield Reply.ok(Map.of("sent", true));
+            }
             default -> Reply.error(HttpResponseStatus.NOT_FOUND, "unknown action " + action);
         };
     }
 
+    private Reply mute(JsonObject body) {
+        String target = string(body, "player");
+        if (target.isEmpty()) {
+            return Reply.error(HttpResponseStatus.BAD_REQUEST, "player is required");
+        }
+        String reason = string(body, "reason").isEmpty() ? "Muted by an operator" : string(body, "reason");
+        Duration duration = Durations.parse(string(body, "duration")).orElse(null);
+        return Reply.ok(proxy.chat().mute(target, duration, reason, "api"));
+    }
+
     private Reply broadcast(JsonObject body) {
         String message = string(body, "message");
-        if (message.isEmpty()) {
-            return Reply.error(HttpResponseStatus.BAD_REQUEST, "message is required");
+        String title = string(body, "title");
+        if (message.isEmpty() && title.isEmpty()) {
+            return Reply.error(HttpResponseStatus.BAD_REQUEST, "message or title is required");
         }
-        proxy.broadcast(message);
+        if (!message.isEmpty()) {
+            proxy.broadcast(message);
+        }
+        if (!title.isEmpty()) {
+            String subtitle = string(body, "subtitle");
+            proxy.getPlayers().forEach(player -> player.sendTitle(title, subtitle, 10, 70, 20));
+        }
         return Reply.ok(Map.of("players", proxy.getPlayerCount()));
     }
 

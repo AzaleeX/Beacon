@@ -8,6 +8,7 @@ import org.cloudburstmc.protocol.bedrock.data.PacketRecipient;
 import org.cloudburstmc.protocol.bedrock.data.TextPacketType;
 import org.cloudburstmc.protocol.bedrock.data.payload.text.MessageAndParams;
 import org.cloudburstmc.protocol.bedrock.data.payload.text.MessageOnly;
+import org.cloudburstmc.protocol.bedrock.data.payload.text.AuthorAndMessage;
 import org.cloudburstmc.protocol.bedrock.data.payload.text.TextPacketBody;
 import org.cloudburstmc.protocol.bedrock.netty.BedrockPacketWrapper;
 import org.cloudburstmc.math.vector.Vector3f;
@@ -47,11 +48,14 @@ import org.cloudburstmc.protocol.bedrock.packet.CommandRequestPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetLocalPlayerAsInitializedPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetTitlePacket;
 import org.cloudburstmc.protocol.bedrock.packet.TextPacket;
+import org.cloudburstmc.protocol.bedrock.packet.NetworkStackLatencyPacket;
 import org.cloudburstmc.protocol.bedrock.packet.TransferPacket;
 import org.pnx.beacon.api.command.Command;
 import org.pnx.beacon.api.event.player.ChooseInitialServerEvent;
 import org.pnx.beacon.api.event.player.DisconnectEvent;
 import org.pnx.beacon.api.event.player.KickedFromServerEvent;
+import org.pnx.beacon.api.event.player.PlayerChatEvent;
+import org.pnx.beacon.api.event.player.PlayerCommandEvent;
 import org.pnx.beacon.api.event.player.ServerConnectedEvent;
 import org.pnx.beacon.api.event.player.ServerPreConnectEvent;
 import org.pnx.beacon.api.player.ConnectResult;
@@ -62,6 +66,7 @@ import org.pnx.beacon.api.server.BackendServer;
 import org.pnx.beacon.api.server.ServerStatus;
 import org.pnx.beacon.api.server.ServerTransport;
 import org.pnx.beacon.proxy.BeaconProxy;
+import org.pnx.beacon.proxy.chat.ChatManager;
 import org.pnx.beacon.proxy.auth.Identity;
 import org.pnx.beacon.proxy.command.CommandTree;
 import org.pnx.beacon.proxy.config.BeaconConfig;
@@ -122,6 +127,17 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
     private boolean switching;
     private boolean spawned;
     private String pendingNotice;
+    /**
+     * Latency of a connection RakNet does not measure (NetherNet), from Beacon's own
+     * NetworkStackLatency probes: the id of the probe in flight, when it left, the last result.
+     */
+    private long probeId;
+    private long probeSentNanos;
+    private volatile long probedPing = -1;
+    private java.util.concurrent.ScheduledFuture<?> probes;
+    private static final long PROBE_INTERVAL_SECONDS = 5;
+    /** Messages for the player once they can see chat (welcome lines). */
+    private final List<String> afterSpawn = new ArrayList<>();
     /** Waiting for a two-factor code: commands and chat stay on the proxy. */
     private volatile boolean locked;
     /** What the servers showed, for fast switching; null when fast switching is off. */
@@ -133,9 +149,15 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
     private final RelayDefinitions definitions = new RelayDefinitions();
     /** The player came through a transfer ticket: they switched servers, they did not join the network. */
     private boolean switchedIn;
+    /** Server the player came from through a transfer ticket, "" when unknown. */
+    private String switchedFrom = "";
+    /** The last server the player was on, kept after leaving it (fallbacks, tickets). */
+    private String lastServer = "";
     /** Link channel telling a server that a player leaving it is only switching servers. */
     public static final String SWITCH_CHANNEL = "beacon:switch";
     private static final long SWITCH_NOTICE_LEAD_MILLIS = 250;
+    /** Longest command line passed on: the client allows far less, so longer ones are forged. */
+    private static final int MAX_COMMAND_LENGTH = 1024;
     /** Registries already reported as differing between servers, to warn once each. */
     private final Set<Integer> reportedRegistries = new java.util.HashSet<>();
     /**
@@ -184,6 +206,7 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
         BeaconConfig config = proxy.config();
         if (ticket != null) {
             switchedIn = true;
+            switchedFrom = ticket.from() == null ? "" : ticket.from();
             pendingNotice = ticket.notice();
             List<BackendServerImpl> order = new ArrayList<>();
             proxy.servers().get(ticket.server()).ifPresent(order::add);
@@ -299,7 +322,7 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
     private BackendConnection openBackend(BackendServerImpl server) {
         BeaconConfig config = proxy.config();
         backend = BackendConnection.open(server, codecs,
-                proxy.forger().forge(identity, codecs.protocolVersion(), address, config.forwarding(), switchedIn),
+                proxy.forger().forge(identity, codecs.protocolVersion(), address, config.forwarding(), switchedIn ? switchedFrom : null),
                 proxy.forger().keyPair().getPrivate(), netherIdentityFor(server), loop, proxy.transport(),
                 config.network().connectTimeoutMillis(), this);
         return backend;
@@ -393,7 +416,8 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
         InetSocketAddress reconnect = reconnectAddress(config);
         switching = true;
         proxy.tickets().issue(ticketKey(), new TransferTickets.Ticket(target.getName(), notice,
-                System.currentTimeMillis() + config.transfer().ticketLifetimeSeconds() * 1000L));
+                System.currentTimeMillis() + config.transfer().ticketLifetimeSeconds() * 1000L,
+                currentServer == null ? lastServer : currentServer.getName()));
 
         TransferPacket transfer = new TransferPacket();
         transfer.setServerAddress(reconnect.getHostString());
@@ -535,6 +559,7 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
         }
         BackendServerImpl server = connection.server();
         currentServer = server;
+        lastServer = server.getName();
         server.addPlayer(this);
         joined = true;
 
@@ -852,7 +877,19 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
         if (fastTransfer != null && fastTransfer.onClientPacket(wrapper)) {
             return;
         }
-        if (packet instanceof CommandRequestPacket request && !request.isInternal() && runProxyCommand(request.getCommand())) {
+        if (probeId != 0 && wrapper.getPacketId() == codecs.full().getPacketDefinition(NetworkStackLatencyPacket.class).getId()
+                && decodeFromClient(wrapper) instanceof NetworkStackLatencyPacket answer
+                && isProbeAnswer(answer.getCreationTime(), probeId)) {
+            // The answer to Beacon's own probe: the server never asked for it.
+            probedPing = Math.max(0, (System.nanoTime() - probeSentNanos) / 1_000_000);
+            probeId = 0;
+            return;
+        }
+        if (!locked && wrapper.getPacketId() == codecs.full().getPacketDefinition(TextPacket.class).getId()
+                && handleChat(wrapper)) {
+            return;
+        }
+        if (packet instanceof CommandRequestPacket request && !request.isInternal() && handleCommand(request.getCommand(), wrapper)) {
             return;
         }
         if (tracker != null && wrapper.getPacketId() == codecs.full().getPacketDefinition(RequestChunkRadiusPacket.class).getId()
@@ -866,7 +903,128 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
                 sendMessage(pendingNotice);
                 pendingNotice = null;
             }
+            afterSpawn.forEach(this::sendMessage);
+            afterSpawn.clear();
+            if (client.ping() < 0 && probes == null) {
+                probes = loop.scheduleAtFixedRate(this::probeLatency, 1, PROBE_INTERVAL_SECONDS, TimeUnit.SECONDS);
+            }
         }
+    }
+
+    /**
+     * Shows {@code message} as soon as the player is in a world: right away when they already are, else
+     * when they spawn (a message sent during the login is lost).
+     */
+    public void sendWhenSpawned(String message) {
+        onLoop(() -> {
+            if (spawned) {
+                sendMessage(message);
+            } else {
+                afterSpawn.add(message);
+            }
+        });
+    }
+
+    /**
+     * Runs Beacon's chat checks and the chat event on a chat message. True when this method took the
+     * packet over: refused, or sent on (possibly changed) once the event was answered.
+     */
+    private boolean handleChat(BedrockPacketWrapper wrapper) {
+        BedrockPacket decoded = wrapper.getPacket() instanceof TextPacket known ? known : decodeFromClient(wrapper);
+        if (!(decoded instanceof TextPacket text) || text.getMessageType() != TextPacketType.CHAT
+                || !(text.getBody() instanceof AuthorAndMessage body) || body.getMessage() == null) {
+            return false;
+        }
+        String typed = body.getMessage();
+        if (proxy.chat().inStaffMode(this)) {
+            proxy.chat().staffChat(getName(), currentServer == null ? "-" : currentServer.getName(), false, typed);
+            return true;
+        }
+        ChatManager.Verdict verdict = proxy.chat().chat(this, typed);
+        if (!verdict.allowed()) {
+            sendMessage(verdict.refusal());
+            return true;
+        }
+        CompletableFuture<PlayerChatEvent> fired = proxy.getEventManager().fire(new PlayerChatEvent(this, verdict.message()));
+        if (fired.isDone() && !fired.isCompletedExceptionally() && fired.join().getMessage().equals(typed)
+                && !fired.join().isCancelled()) {
+            return false; // Unchanged: the original packet goes on as is.
+        }
+        wrapper.retain();
+        fired.whenCompleteAsync((event, error) -> {
+            try {
+                if (error != null || event.isCancelled() || !connected || event.getMessage().isEmpty()) {
+                    return;
+                }
+                if (event.getMessage().equals(typed)) {
+                    forwardToBackend(wrapper);
+                    return;
+                }
+                body.setMessage(event.getMessage());
+                text.setFilteredMessage("");
+                if (backend != null && backend.isReady()) {
+                    backend.send(text);
+                }
+            } finally {
+                ReferenceCountUtil.safeRelease(wrapper);
+            }
+        }, loop);
+        return true;
+    }
+
+    /**
+     * Rate limits, mutes and the command event, then the proxy's own commands. True when the command does
+     * not go to the server.
+     */
+    private boolean handleCommand(String line, BedrockPacketWrapper wrapper) {
+        String trimmed = line.startsWith("/") ? line.substring(1).trim() : line.trim();
+        if (trimmed.length() > MAX_COMMAND_LENGTH) {
+            sendMessage("§cThis command is too long.");
+            return true;
+        }
+        if (!proxy.chat().allowCommand(this)) {
+            sendMessage(proxy.config().messages().get("commands-too-fast"));
+            return true;
+        }
+        Optional<String> refusal = proxy.chat().refuseMutedCommand(this, trimmed);
+        if (refusal.isPresent()) {
+            sendMessage(refusal.get());
+            return true;
+        }
+        boolean proxyCommand = isProxyCommand(trimmed);
+        CompletableFuture<PlayerCommandEvent> fired = proxy.getEventManager()
+                .fire(new PlayerCommandEvent(this, trimmed, proxyCommand));
+        if (fired.isDone() && !fired.isCompletedExceptionally() && !fired.join().isCancelled()) {
+            return proxyCommand && runProxyCommand(trimmed);
+        }
+        if (!proxyCommand) {
+            // Asked to a plugin: the command waits for its answer, then goes to the server unless cancelled.
+            wrapper.retain();
+            fired.whenCompleteAsync((event, error) -> {
+                try {
+                    if (error == null && !event.isCancelled() && connected) {
+                        forwardToBackend(wrapper);
+                    }
+                } finally {
+                    ReferenceCountUtil.safeRelease(wrapper);
+                }
+            }, loop);
+            return true;
+        }
+        fired.whenCompleteAsync((event, error) -> {
+            if (error == null && !event.isCancelled() && connected) {
+                runProxyCommand(trimmed);
+            }
+        }, loop);
+        return true;
+    }
+
+    private boolean isProxyCommand(String trimmed) {
+        if (trimmed.isEmpty()) {
+            return false;
+        }
+        Optional<Command> command = proxy.getCommandManager().getCommand(trimmed.split(" ", 2)[0].toLowerCase(Locale.ROOT));
+        return command.isPresent() && (command.get().permission() == null || hasPermission(command.get().permission()));
     }
 
     /** While locked, only /2fa goes through: other commands and chat never reach the server. */
@@ -1000,7 +1158,8 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
             this.notice = notice;
             BeaconConfig config = proxy.config();
             this.connection = BackendConnection.open(target, codecs,
-                    proxy.forger().forge(identity, codecs.protocolVersion(), address, config.forwarding(), true),
+                    proxy.forger().forge(identity, codecs.protocolVersion(), address, config.forwarding(),
+                            currentServer == null ? lastServer : currentServer.getName()),
                     proxy.forger().keyPair().getPrivate(), netherIdentityFor(target), loop, proxy.transport(),
                     config.network().connectTimeoutMillis(), ProxiedPlayer.this);
             this.timeout = loop.schedule(() -> fail("timed out"), config.transfer().fastTimeoutSeconds(), TimeUnit.SECONDS);
@@ -1191,6 +1350,7 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
             }
             leaveCurrentServer();
             currentServer = target;
+            lastServer = target.getName();
             target.addPlayer(ProxiedPlayer.this);
 
             EntityIdSwap ids = new EntityIdSwap(tracker.clientRuntimeId, tracker.clientUniqueId,
@@ -1451,6 +1611,9 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
         if (permission != null && !hasPermission(permission)) {
             return false;
         }
+        if (proxy.config().chat().logCommands()) {
+            LOGGER.info("{} ran /{}", getName(), trimmed);
+        }
         proxy.blockingExecutor().execute(() -> proxy.getCommandManager().execute(this, trimmed));
         return true;
     }
@@ -1461,6 +1624,9 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
             return;
         }
         connected = false;
+        if (probes != null) {
+            probes.cancel(false);
+        }
         if (fastTransfer != null) {
             fastTransfer.abandon(); // Closes the new server's connection and frees the packets it held.
         }
@@ -1543,7 +1709,30 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
 
     @Override
     public long getPing() {
-        return client.ping();
+        long rak = client.ping();
+        return rak >= 0 ? rak : probedPing;
+    }
+
+    /** Clients echo the timestamp scaled (x1000 or x1000000 depending on the version). */
+    static boolean isProbeAnswer(long echoed, long probe) {
+        return echoed == probe || echoed == probe * 1000 || echoed == probe * 1_000_000;
+    }
+
+    /** Sends a NetworkStackLatency probe the client answers at once; runs on the player's loop. */
+    private void probeLatency() {
+        if (!connected) {
+            return;
+        }
+        if (probeId != 0 && System.nanoTime() - probeSentNanos > TimeUnit.SECONDS.toNanos(PROBE_INTERVAL_SECONDS * 2)) {
+            probedPing = -1; // Unanswered: not measurable on this client.
+        }
+        // Far from the server's own probes (milliseconds since the epoch, or small counters).
+        probeId = java.util.concurrent.ThreadLocalRandom.current().nextLong(1_000_000_000L, 9_000_000_000L);
+        probeSentNanos = System.nanoTime();
+        NetworkStackLatencyPacket probe = new NetworkStackLatencyPacket();
+        probe.setCreationTime(probeId);
+        probe.setFromServer(true);
+        client.sendImmediately(probe);
     }
 
     @Override

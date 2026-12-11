@@ -618,7 +618,11 @@ messages and permissions. **Restart required** for: `listener`, `nethernet`, `ne
 PNX IP bans (`ban-ip`) match the player's **real** IP.
 
 **For PNX plugin developers**: `BeaconPnxPlugin.getForwardingData(player)` gives the data forwarded
-by the proxy (username, XUID, UUID, real IP, port).
+by the proxy (username, XUID, UUID, real IP, port); `BeaconPnxPlugin.getPreviousServer(player)` the
+server the player came from when they switched, and `hasSwitchedIn(player)` whether they switched.
+
+`/beaconpnx` (permission `beacon.pnx.status`, ops by default) shows the forwarding and link state;
+`/beaconpnx player <name>` shows what Beacon forwarded about a player.
 
 ---
 
@@ -635,7 +639,7 @@ their `usage()` (`<required>`, `[optional]`; an argument named `server` proposes
 |---|---|---|
 | `/server [name]` | `beacon.command.server` *(all)* | List the servers or send yourself to one. |
 | `/hub`, `/lobby` | `beacon.command.hub` *(all)* | Return to the lobby. |
-| `/glist` | `beacon.command.glist` | Players per server. |
+| `/glist [server]` | `beacon.command.glist` | Players per server, or on one server. |
 | `/find <player>` | `beacon.command.find` | Which server a player is on. |
 | `/send <player\|all\|current> <server>` | `beacon.command.send` | Move players. |
 | `/gkick <player> [reason]` | `beacon.command.kick` | Disconnect a player from the network. |
@@ -661,13 +665,27 @@ their `usage()` (`<required>`, `[optional]`; an argument named `server` proposes
 | `/msg <player> <message>` (`/tell`, `/w`) | *(all)* | Private message to a player, whatever their server. |
 | `/r <message>` (`/reply`) | *(all)* | Reply to the last private message. |
 | `/staffchat <message>` (`/sc`) | `beacon.command.staffchat` | Staff channel, shared by the whole network and the console. |
+| `/ignore <player\|list>` | *(all)* | Ignore (or stop ignoring) a player's private messages. |
+| `/msgtoggle` | *(all)* | Refuse or accept private messages. |
+| `/socialspy` (`/spy`) | `beacon.command.socialspy` | See every private message of the network. |
+| `/gmute <player> [duration\|perm] [reason]` | `beacon.command.mute` | Mute a player on the whole network. |
+| `/gunmute <player>`, `/mutelist` | `beacon.command.mute` | Lift a mute, list mutes. |
+| `/ping [player]` | *(all)* | Latency of you or a player. |
+| `/uptime` | *(all)* | How long Beacon has been running. |
+| `/goto <player>` | `beacon.command.goto` | Go to the server of a player. |
+| `/pull <player>` | `beacon.command.send` | Bring a player to your server. |
+| `/pinfo <player>` | `beacon.command.pinfo` | Server, ping, address, device, version, XUID, mute of a player. |
+| `/kickall [server] [reason]` | `beacon.command.kick` | Kick everyone (or a server's players) but you and `beacon.kickall.exempt`. |
+| `/clearchat [server]` | `beacon.command.clearchat` | Clear the chat of everyone. |
+| `/alerttitle <title> [\| subtitle]` | `beacon.command.alert` | Title on every screen. |
 | `/help` | `beacon.command.help` | List available commands. |
 | `pair [accept <id>\|deny <id>]` *(console)* | console only | See and answer server pairing requests. |
 
 Other permissions: `beacon.bypass.full` (join when the network is full), `beacon.server.<name>`
 (access to a `restricted` server), `beacon.maintenance.bypass` (never affected by maintenance),
 `beacon.queue.bypass` (never queued), `beacon.whitelist.bypass`, `beacon.antibot.bypass`,
-`beacon.command.seen.address` (see the IP in `/seen`).
+`beacon.command.seen.address` (see the IP in `/seen`), `beacon.chat.bypass` (no anti-spam, rate limit
+or switch cooldown; blocked words are still masked), `beacon.kickall.exempt`.
 
 **Permission groups** (for VIPs, staff…):
 
@@ -800,6 +818,7 @@ Every request must send `Authorization: Bearer <token>` (or `?token=<token>` for
 
 | Method | Path | Effect |
 |---|---|---|
+| GET | `/api/health` | `{"status":"ok", "players", "uptimeSeconds"}`, **no token needed** |
 | GET | `/api/status` | version, uptime, players, online servers, maintenance |
 | GET | `/api/players` | connected players (server, ping, version, device, IP) |
 | GET | `/api/players/{name}` | one player |
@@ -807,12 +826,15 @@ Every request must send `Authorization: Bearer <token>` (or `?token=<token>` for
 | POST | `/api/players/{name}/kick` | `{"reason": "..."}` |
 | POST | `/api/players/{name}/message` | `{"message": "..."}` |
 | GET | `/api/servers` | servers: status, latency, players, full or not, maintenance, groups |
-| POST | `/api/broadcast` | `{"message": "..."}` |
+| POST | `/api/players/{name}/title` | `{"title": "...", "subtitle": "..."}` |
+| POST | `/api/broadcast` | `{"message": "..."}` and/or `{"title": "...", "subtitle": "..."}` |
+| GET / POST | `/api/mutes` | list / `{"player": "Griefer", "duration": "30m", "reason": "..."}` |
+| DELETE | `/api/mutes/{name}` | lift a mute |
 | POST | `/api/maintenance` | `{"enabled": true, "server": "survival", "delay": "5m"}` (no `server` = network) |
 | GET / POST | `/api/bans` | list / `{"target": "Griefer", "duration": "7d", "reason": "..."}` |
 | DELETE | `/api/bans/{target}` | lift a ban |
 | POST | `/api/command` | `{"command": "glist"}`: run a command, returns its output |
-| GET | `/metrics` | Prometheus metrics (players, servers up/latency, maintenance, bans) |
+| GET | `/metrics` | Prometheus metrics (players, servers up/latency, maintenance, bans, mutes, chat) |
 | WebSocket | `/api/events` | live events |
 
 Examples:
@@ -1051,7 +1073,35 @@ not affected, and a player who left elsewhere meanwhile is not moved.
 ### Network messaging
 
 `/msg`, `/r` and `/staffchat` work across all servers; the formats are in `messages`
-(`msg-sent`, `msg-received`, `staff-chat`…).
+(`msg-sent`, `msg-received`, `staff-chat`…). `/staffchat` alone toggles staff mode: everything the
+player types goes to the staff until they type it again.
+
+### Chat moderation and announcements
+
+The `chat` section of `config.yml` (added automatically to older configs):
+
+```yaml
+chat:
+  min-interval-millis: 1000     # anti-flood between two messages
+  block-repeats: true           # same message twice within 30 s
+  max-length: 256
+  blocked-words: [badword]      # masked as whole words with `replacement`
+  replacement: "***"
+  muted-commands: [me, say, tell, msg, w, whisper]   # refused to muted players
+  network-join-message: "§e{player} joined the network"   # empty = none
+  network-leave-message: "§e{player} left the network"
+  welcome: ["§bWelcome, {player}!"]    # sent once the player has spawned
+  announcements:
+    interval-seconds: 300       # 0 = off
+    random: false
+    messages: ["§6Join our Discord!", "§7{online} players online"]
+  commands-per-second: 5
+  switch-cooldown-seconds: 2
+  log-commands: true
+```
+
+`beacon.chat.bypass` escapes the anti-flood, repeat check, command limit and switch cooldown. Mutes
+(`/gmute`), ignores and `/msgtoggle` are kept in `chat.json` across restarts.
 
 ---
 
@@ -1164,6 +1214,7 @@ public class WelcomePlugin extends BeaconPlugin {
 
 - `ProxyInitializeEvent`, `ProxyShutdownEvent`
 - `LoginEvent` (cancellable)
+- `PlayerChatEvent` (cancellable, message can be rewritten), `PlayerCommandEvent` (cancellable)
 - `ChooseInitialServerEvent` (choose the first server)
 - `ServerPreConnectEvent` (before each connection to a server)
 - `ServerConnectedEvent`

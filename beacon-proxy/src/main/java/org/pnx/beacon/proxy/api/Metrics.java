@@ -17,6 +17,10 @@ final class Metrics {
         gauge(out, "beacon_uptime_seconds", "Seconds since the proxy started", proxy.getUptime().toSeconds());
         gauge(out, "beacon_maintenance", "1 while the whole network is in maintenance", proxy.maintenance().isNetwork() ? 1 : 0);
         gauge(out, "beacon_bans", "Active bans", proxy.firewall().bans().size());
+        gauge(out, "beacon_mutes", "Active network mutes", proxy.chat().mutes().size());
+        gauge(out, "beacon_chat_messages_total", "Chat messages players sent through the proxy", proxy.chat().chatMessages());
+        gauge(out, "beacon_chat_refused_total", "Chat messages refused (mute, spam, length)", proxy.chat().chatRefused());
+        gauge(out, "beacon_commands_refused_total", "Commands dropped by the rate limit or a mute", proxy.chat().commandsRefused());
 
         header(out, "beacon_server_up", "1 when the server answered the last health check");
         for (BackendServerImpl server : proxy.servers().all()) {

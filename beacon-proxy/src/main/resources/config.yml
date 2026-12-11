@@ -182,6 +182,40 @@ queue:
   # Slots above listener.max-players for players with a priority, when the network is full.
   reserved-slots: 0
 
+chat:
+  # Chat and commands going through Beacon, on every server of the network.
+  # Shortest time between two chat messages of a player, in milliseconds (0: no limit).
+  min-interval-millis: 1000
+  # Refuse a message identical to the player's previous one.
+  block-repeats: true
+  # Longest chat message accepted, in characters.
+  max-length: 256
+  # Words masked in chat (case ignored), replaced by "replacement".
+  blocked-words: []
+  replacement: "***"
+  # Server commands a muted player (/gmute) cannot run either.
+  muted-commands: [me, say, tell, msg, w, whisper]
+  # Shown to every player when someone joins or leaves the network; "" for none.
+  # Placeholders: {player}, {online}, {max}.
+  network-join-message: ""
+  network-leave-message: ""
+  # Lines sent to a player who joins the network. Placeholders: {player}, {online}, {max}.
+  welcome: []
+  #  - "§bWelcome on the network, §f{player}§b!"
+  #  - "§7{online} player(s) online. §f/server §7lists the servers."
+  announcements:
+    # Seconds between two announcements to every player; 0 turns them off.
+    interval-seconds: 0
+    # Pick them at random rather than in order.
+    random: false
+    messages: []
+  # Commands (proxy and server) a player may send per second; past it they are ignored. 0: no limit.
+  commands-per-second: 5
+  # Seconds between two /server, /hub or /goto of a player.
+  switch-cooldown-seconds: 2
+  # Log the proxy commands players run.
+  log-commands: true
+
 firewall:
   # Addresses that keep hitting the connection or login limits are banned for a while.
   auto-ban:
@@ -421,3 +455,14 @@ messages:
   2fa-locked: "§cVerify your account first: §f/2fa <code>"
   2fa-verified: "§aAccount verified. Welcome back!"
   2fa-timeout: "§cTwo-factor authentication timed out."
+  chat-too-fast: "§cSlow down: wait a moment before chatting again."
+  chat-repeat: "§cDo not repeat the same message."
+  chat-too-long: "§cYour message is too long ({max} characters at most)."
+  commands-too-fast: "§cYou are sending commands too fast."
+  switch-cooldown: "§cWait {seconds} s before switching servers again."
+  muted: "§cYou are muted on this network. §7Reason: §f{reason} §7Expires: §f{expires}"
+  muted-notice: "§cYou were muted by {by}. §7Reason: §f{reason} §7Expires: §f{expires}"
+  unmuted-notice: "§aYou can chat again."
+  msg-ignored: "§c{player} does not accept your messages."
+  msg-disabled: "§c{player} does not accept private messages."
+  social-spy: "§8[Spy] §7{from} §8→ §7{to}§8: §7{message}"

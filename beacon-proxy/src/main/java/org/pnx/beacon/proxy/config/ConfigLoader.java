@@ -621,11 +621,32 @@ public final class ConfigLoader {
                     new BeaconConfig.Motd(entry.string("motd", ""), entry.string("sub-motd", "")));
         }
 
+        Section chatSection = root.section("chat");
+        Section announceSection = chatSection.section("announcements");
+        BeaconConfig.Chat chat = new BeaconConfig.Chat(
+                chatSection.integer("min-interval-millis", 1000, 0, 600_000),
+                chatSection.bool("block-repeats", true),
+                chatSection.integer("max-length", 256, 1, 4096),
+                chatSection.stringList("blocked-words", List.of()).stream()
+                        .map(word -> word.trim().toLowerCase(Locale.ROOT)).filter(word -> !word.isEmpty()).toList(),
+                chatSection.string("replacement", "***"),
+                chatSection.stringList("muted-commands", List.of("me", "say", "tell", "msg", "w", "whisper"))
+                        .stream().map(command -> command.trim().toLowerCase(Locale.ROOT).replaceFirst("^/", "")).toList(),
+                chatSection.string("network-join-message", ""),
+                chatSection.string("network-leave-message", ""),
+                chatSection.stringList("welcome", List.of()),
+                announceSection.integer("interval-seconds", 0, 0, 86_400),
+                announceSection.bool("random", false),
+                announceSection.stringList("messages", List.of()),
+                chatSection.integer("commands-per-second", 5, 0, 1000),
+                chatSection.integer("switch-cooldown-seconds", 2, 0, 3600),
+                chatSection.bool("log-commands", true));
+
         return new BeaconConfig(listener, root.bool("online-mode", true), root.bool("encryption", true),
                 compression, Collections.unmodifiableMap(servers), tryServers, fallback, Map.copyOf(forcedHosts), forwarding, transfer, network, security, healthCheck,
                 permissions, new BeaconConfig.Messages(Map.copyOf(messages)), Collections.unmodifiableMap(groups),
                 routing, firewall, maintenance, api, console, link, queue, accounts, shield, cluster, scaling,
-                netherNet, pairing, database, Map.copyOf(motds));
+                netherNet, pairing, database, Map.copyOf(motds), chat);
     }
 
     private List<String> knownServers(String path, List<String> names, Map<String, BeaconConfig.ServerEntry> servers,

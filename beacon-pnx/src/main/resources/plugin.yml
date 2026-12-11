@@ -5,3 +5,12 @@ api: ["3.0.0"]
 load: STARTUP
 author: Beacon
 description: Lets players join this PowerNukkitX server through the Beacon proxy, with their real identity and IP.
+commands:
+  beaconpnx:
+    description: Shows the state of Beacon-PNX (forwarding, link) or of a player who joined through Beacon.
+    usage: "/beaconpnx [player <name>]"
+    permission: beacon.pnx.status
+permissions:
+  beacon.pnx.status:
+    description: Use /beaconpnx.
+    default: op

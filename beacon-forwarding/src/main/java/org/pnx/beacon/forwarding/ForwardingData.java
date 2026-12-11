@@ -15,9 +15,11 @@ import java.util.UUID;
  * @param online      whether the proxy verified the identity against Xbox Live
  * @param issuedAt    epoch milliseconds at which the proxy signed this data
  * @param switching   the player comes from another server of the network rather than joining it
+ * @param fromServer  name of the server the player comes from when switching, empty when unknown
  */
 public record ForwardingData(String name, String xuid, UUID uuid, String address, int port,
-                             String minecraftId, boolean online, long issuedAt, boolean switching) {
+                             String minecraftId, boolean online, long issuedAt, boolean switching,
+                             String fromServer) {
 
     public ForwardingData {
         Objects.requireNonNull(name, "name");
@@ -25,6 +27,7 @@ public record ForwardingData(String name, String xuid, UUID uuid, String address
         Objects.requireNonNull(uuid, "uuid");
         Objects.requireNonNull(address, "address");
         Objects.requireNonNull(minecraftId, "minecraftId");
+        fromServer = fromServer == null ? "" : fromServer;
         if (port < 0 || port > 65535) {
             throw new IllegalArgumentException("port out of range: " + port);
         }
@@ -33,6 +36,12 @@ public record ForwardingData(String name, String xuid, UUID uuid, String address
     /** A player joining the network (not switching servers). */
     public ForwardingData(String name, String xuid, UUID uuid, String address, int port,
                           String minecraftId, boolean online, long issuedAt) {
-        this(name, xuid, uuid, address, port, minecraftId, online, issuedAt, false);
+        this(name, xuid, uuid, address, port, minecraftId, online, issuedAt, false, "");
+    }
+
+    /** A player switching servers, from a server whose name is not known. */
+    public ForwardingData(String name, String xuid, UUID uuid, String address, int port,
+                          String minecraftId, boolean online, long issuedAt, boolean switching) {
+        this(name, xuid, uuid, address, port, minecraftId, online, issuedAt, switching, "");
     }
 }

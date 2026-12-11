@@ -42,7 +42,30 @@ public record BeaconConfig(
         NetherNet netherNet,
         Pairing pairing,
         Database database,
-        Map<String, Motd> motds) {
+        Map<String, Motd> motds,
+        Chat chat) {
+
+    /**
+     * Chat going through Beacon: moderation, anti-spam, announcements and network messages.
+     *
+     * @param minIntervalMillis     shortest time between two chat messages of a player (0: no limit)
+     * @param blockRepeats          refuse a message identical to the player's previous one
+     * @param maxLength             longest chat message accepted, in characters
+     * @param blockedWords          words masked in chat, case ignored
+     * @param mutedCommands         server commands a muted player cannot run either
+     * @param networkJoinMessage    shown to everyone when a player joins the network, empty for none
+     * @param welcome               lines sent to a player joining the network
+     * @param announceSeconds       seconds between two announcements, 0 for none
+     * @param commandsPerSecond     commands a player may send per second (0: no limit)
+     * @param switchCooldownSeconds seconds between two /server, /hub, /goto of a player
+     * @param logCommands           log the proxy commands players run
+     */
+    public record Chat(int minIntervalMillis, boolean blockRepeats, int maxLength, List<String> blockedWords,
+                       String replacement, List<String> mutedCommands, String networkJoinMessage,
+                       String networkLeaveMessage, List<String> welcome, int announceSeconds, boolean announceRandom,
+                       List<String> announcements, int commandsPerSecond, int switchCooldownSeconds,
+                       boolean logCommands) {
+    }
 
     /**
      * The NetherNet (WebRTC) listener, alongside the RakNet one.

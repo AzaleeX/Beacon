@@ -38,8 +38,8 @@ public final class BuiltinCommands {
                 "/server [server]", (source, args) -> server(proxy, source, args)));
         commands.register(null, "hub", command("beacon.command.hub", "Moves you back to the lobby", "/hub",
                 (source, args) -> hub(proxy, source)), "lobby");
-        commands.register(null, "glist", command("beacon.command.glist", "Lists players on every server", "/glist",
-                (source, args) -> glist(proxy, source)));
+        commands.register(null, "glist", command("beacon.command.glist", "Lists players on every server, or one",
+                "/glist [server]", (source, args) -> glist(proxy, source, args)));
         commands.register(null, "send", command("beacon.command.send", "Moves players to a server",
                 "/send <player|all|current> <server>", (source, args) -> send(proxy, source, args)));
         commands.register(null, "find", command("beacon.command.find", "Shows which server a player is on",
@@ -75,6 +75,7 @@ public final class BuiltinCommands {
         AccountCommands.register(proxy, commands);
         MaintenanceCommand.register(proxy, commands);
         ChatCommands.register(proxy, commands);
+        NetworkCommands.register(proxy, commands);
     }
 
     interface Executor {
@@ -137,7 +138,8 @@ public final class BuiltinCommands {
     }
 
     private static void info(BeaconProxy proxy, CommandSource source) {
-        BeaconConfig config = proxy.config();        long online = proxy.servers().all().stream().filter(server -> server.getStatus().isAvailable()).count();
+        BeaconConfig config = proxy.config();
+        long online = proxy.servers().all().stream().filter(server -> server.getStatus().isAvailable()).count();
         String maintenance = proxy.maintenance().isNetwork() ? "§cnetwork"
                 : proxy.maintenance().servers().isEmpty() ? "§aoff" : "§e" + String.join(", ", proxy.maintenance().servers());
         source.sendMessage(String.join("\n",
@@ -172,24 +174,49 @@ public final class BuiltinCommands {
             if (best.isEmpty()) {
                 player.sendMessage(messages.get("no-server-available"));
             } else {
-                connectOrQueue(proxy, player, best.get());
+                switchTo(proxy, player, best.get(), player);
             }
             return;
         }
         Optional<BackendServerImpl> target = proxy.servers().get(args[0]);
         if (target.isEmpty()) {
-            player.sendMessage(messages.get("unknown-server", "server", args[0]));
+            player.sendMessage(messages.get("unknown-server", "server", args[0])
+                    + suggestion(proxy, args[0]).map(name -> " §7Did you mean §6" + name + "§7?").orElse(""));
             return;
         }
-        if (target.get().getInfo().restricted() && !player.hasPermission(serverPermission(target.get()))) {
-            player.sendMessage(messages.get("no-permission"));
+        switchTo(proxy, player, target.get(), player);
+    }
+
+    /**
+     * A player asking to go to {@code target} (/server, /goto): access, maintenance, the switch cooldown,
+     * then the move or the queue.
+     */
+    static void switchTo(BeaconProxy proxy, Player player, BackendServer server, CommandSource feedback) {
+        BeaconConfig.Messages messages = proxy.config().messages();
+        Optional<BackendServerImpl> found = proxy.servers().get(server.getName());
+        if (found.isEmpty()) {
+            feedback.sendMessage(messages.get("unknown-server", "server", server.getName()));
             return;
         }
-        if (!proxy.maintenance().isOpen(target.get().getName(), player)) {
-            player.sendMessage(messages.get("maintenance-server", "server", target.get().getName()));
+        BackendServerImpl target = found.get();
+        if (player.getCurrentServer().map(current -> current.getName().equalsIgnoreCase(target.getName())).orElse(false)) {
+            feedback.sendMessage(messages.get("already-connected", "server", target.getName()));
             return;
         }
-        connectOrQueue(proxy, player, target.get());
+        if (target.getInfo().restricted() && !player.hasPermission(serverPermission(target))) {
+            feedback.sendMessage(messages.get("no-permission"));
+            return;
+        }
+        if (!proxy.maintenance().isOpen(target.getName(), player)) {
+            feedback.sendMessage(messages.get("maintenance-server", "server", target.getName()));
+            return;
+        }
+        Optional<Long> wait = proxy.chat().switchCooldown(player);
+        if (wait.isPresent()) {
+            feedback.sendMessage(messages.get("switch-cooldown", "seconds", Long.toString(wait.get())));
+            return;
+        }
+        connectOrQueue(proxy, player, target);
     }
 
     /** Moves the player, or puts them in the server's queue when it is full. */
@@ -232,11 +259,16 @@ public final class BuiltinCommands {
                     current.isEmpty() ? "no-server-available" : "already-connected", "server", current));
             return;
         }
+        Optional<Long> wait = proxy.chat().switchCooldown(player);
+        if (wait.isPresent()) {
+            player.sendMessage(proxy.config().messages().get("switch-cooldown", "seconds", Long.toString(wait.get())));
+            return;
+        }
         connect(proxy, player, lobby.get(), player);
     }
 
     /** Moves {@code player} and reports the outcome to {@code feedback}. */
-    private static void connect(BeaconProxy proxy, Player player, BackendServer target, CommandSource feedback) {
+    static void connect(BeaconProxy proxy, Player player, BackendServer target, CommandSource feedback) {
         BeaconConfig.Messages messages = proxy.config().messages();
         player.sendMessage(messages.get("connecting", "server", target.getName()));
         player.connect(target).thenAccept(result -> {
@@ -254,10 +286,19 @@ public final class BuiltinCommands {
         });
     }
 
-    private static void glist(BeaconProxy proxy, CommandSource source) {
+    private static void glist(BeaconProxy proxy, CommandSource source, String[] args) {
+        List<BackendServer> shown = List.copyOf(proxy.getServers());
+        if (args.length > 0) {
+            Optional<BackendServer> only = proxy.getServer(args[0]);
+            if (only.isEmpty()) {
+                source.sendMessage(proxy.config().messages().get("unknown-server", "server", args[0]));
+                return;
+            }
+            shown = List.of(only.get());
+        }
         StringBuilder out = new StringBuilder("§b§lPlayers §r§8(" + proxy.networkPlayerCount() + " online)");
         var remote = proxy.cluster().remotePlayers();
-        for (BackendServer server : proxy.getServers()) {
+        for (BackendServer server : shown) {
             List<String> names = java.util.stream.Stream.concat(
                     server.getPlayers().stream().map(Player::getName),
                     remote.stream().filter(player -> server.getName().equalsIgnoreCase(player.server()))
@@ -518,6 +559,45 @@ public final class BuiltinCommands {
             }
         });
         source.sendMessage(out.toString());
+    }
+
+    /** The server or group name closest to a mistyped {@code name}, when one is close enough. */
+    static Optional<String> suggestion(BeaconProxy proxy, String name) {
+        String typed = name.toLowerCase(Locale.ROOT);
+        List<String> names = new java.util.ArrayList<>();
+        proxy.servers().all().forEach(server -> names.add(server.getName()));
+        names.addAll(proxy.config().groups().keySet());
+        String best = null;
+        int bestDistance = Integer.MAX_VALUE;
+        for (String candidate : names) {
+            String lower = candidate.toLowerCase(Locale.ROOT);
+            int distance = lower.startsWith(typed) ? 0 : distance(typed, lower);
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                best = candidate;
+            }
+        }
+        return best != null && bestDistance <= Math.max(2, typed.length() / 3) ? Optional.of(best) : Optional.empty();
+    }
+
+    /** Levenshtein distance. */
+    static int distance(String a, String b) {
+        int[] previous = new int[b.length() + 1];
+        int[] current = new int[b.length() + 1];
+        for (int j = 0; j <= b.length(); j++) {
+            previous[j] = j;
+        }
+        for (int i = 1; i <= a.length(); i++) {
+            current[0] = i;
+            for (int j = 1; j <= b.length(); j++) {
+                int cost = a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1;
+                current[j] = Math.min(Math.min(current[j - 1] + 1, previous[j] + 1), previous[j - 1] + cost);
+            }
+            int[] swap = previous;
+            previous = current;
+            current = swap;
+        }
+        return previous[b.length()];
     }
 
     private static String serverPermission(BackendServer server) {

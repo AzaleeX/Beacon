@@ -37,6 +37,17 @@ class ForwardingCodecTest {
     }
 
     @Test
+    void previousServerRoundTripsWhenSwitching() throws Exception {
+        ForwardingData from = new ForwardingData(DATA.name(), DATA.xuid(), DATA.uuid(), DATA.address(),
+                DATA.port(), DATA.minecraftId(), DATA.online(), DATA.issuedAt(), true, "lobby");
+        ForwardingData decoded = ForwardingCodec.decode(ForwardingCodec.encode(from, SECRET), SECRET,
+                Duration.ofSeconds(30), NOW + 1000);
+        assertEquals("lobby", decoded.fromServer());
+        assertEquals("", ForwardingCodec.decode(ForwardingCodec.encode(DATA, SECRET), SECRET,
+                Duration.ofSeconds(30), NOW + 1000).fromServer());
+    }
+
+    @Test
     void rejectsWrongSecret() {
         String token = ForwardingCodec.encode(DATA, SECRET);
         assertThrows(ForwardingException.class, () ->

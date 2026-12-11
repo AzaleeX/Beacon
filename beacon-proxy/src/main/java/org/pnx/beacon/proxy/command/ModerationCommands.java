@@ -34,6 +34,33 @@ final class ModerationCommands {
                 (source, args) -> unban(proxy, source, args)));
         commands.register(null, "banlist", command("beacon.command.ban", "Lists network bans", "/banlist [page]",
                 (source, args) -> banlist(proxy, source, args)));
+        commands.register(null, "gmute", command("beacon.command.mute", "Mutes a player on the whole network",
+                "/gmute <player> [duration] [reason]", (source, args) -> mute(proxy, source, args)));
+        commands.register(null, "gunmute", command("beacon.command.mute", "Lets a muted player chat again",
+                "/gunmute <player>", (source, args) -> {
+                    if (args.length == 0) {
+                        source.sendMessage("§cUsage: /gunmute <player>");
+                        return;
+                    }
+                    boolean lifted = proxy.chat().unmute(args[0]);
+                    source.sendMessage(lifted ? "§aUnmuted §f" + args[0] : "§c" + args[0] + " is not muted.");
+                    if (lifted) {
+                        proxy.getPlayer(args[0]).ifPresent(player ->
+                                player.sendMessage(proxy.config().messages().get("unmuted-notice")));
+                    }
+                }));
+        commands.register(null, "mutelist", command("beacon.command.mute", "Lists network mutes", "/mutelist",
+                (source, args) -> {
+                    var mutes = proxy.chat().mutes();
+                    if (mutes.isEmpty()) {
+                        source.sendMessage("§7Nobody is muted.");
+                        return;
+                    }
+                    StringBuilder out = new StringBuilder("§b§lMutes §r§8(" + mutes.size() + ")");
+                    mutes.forEach(mute -> out.append("\n §8» §c").append(mute.name()).append(" §8- §7").append(mute.reason())
+                            .append(" §8- §7expires §f").append(proxy.chat().expiry(mute)).append(" §8- by ").append(mute.by()));
+                    source.sendMessage(out.toString());
+                }), "mutes");
         commands.register(null, "firewall", command("beacon.command.firewall",
                 "Firewall status, allow list, address checks, attack mode",
                 "/firewall [status|allow|disallow|check|geo|attack] [address|on|off]",
@@ -65,6 +92,35 @@ final class ModerationCommands {
         source.sendMessage("§aBanned §f" + ban.target() + " §8(" + (ban.isPermanent() ? "permanent" : "for "
                 + Durations.format(duration)) + ") §8- §7" + reason
                 + (outcome.disconnected().isEmpty() ? "" : "\n§7Disconnected: §f" + String.join(", ", outcome.disconnected())));
+    }
+
+    private static void mute(BeaconProxy proxy, CommandSource source, String[] args) {
+        if (args.length == 0) {
+            source.sendMessage("§cUsage: /gmute <player> [30m|12h|7d|perm] [reason]");
+            return;
+        }
+        int reasonStart = 1;
+        Duration duration = null;
+        if (args.length > 1) {
+            if (Durations.isPermanent(args[1])) {
+                reasonStart = 2;
+            } else {
+                Optional<Duration> parsed = Durations.parse(args[1]);
+                if (parsed.isPresent()) {
+                    duration = parsed.get();
+                    reasonStart = 2;
+                }
+            }
+        }
+        String reason = args.length > reasonStart
+                ? String.join(" ", Arrays.copyOfRange(args, reasonStart, args.length)) : "Muted by an operator";
+        String name = proxy.getPlayer(args[0]).map(org.pnx.beacon.api.player.Player::getName).orElse(args[0]);
+        var mute = proxy.chat().mute(name, duration, reason, source.getName());
+        String expires = proxy.chat().expiry(mute);
+        source.sendMessage("§aMuted §f" + name + " §8(" + (mute.isPermanent() ? "permanent" : "for "
+                + Durations.format(duration)) + ") §8- §7" + reason);
+        proxy.getPlayer(name).ifPresent(player -> player.sendMessage(proxy.config().messages().get("muted-notice",
+                "by", source.getName(), "reason", reason, "expires", expires)));
     }
 
     private static void unban(BeaconProxy proxy, CommandSource source, String[] args) {

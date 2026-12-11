@@ -30,6 +30,11 @@ class ConfigLoaderTest {
         assertEquals(config.tryServers(), config.fallbackServers());
         // Messages missing from the file fall back to the bundled defaults.
         assertTrue(config.messages().get("proxy-full").contains("full"));
+        // Chat defaults.
+        assertEquals(1000, config.chat().minIntervalMillis());
+        assertEquals(5, config.chat().commandsPerSecond());
+        assertTrue(config.chat().mutedCommands().contains("me"));
+        assertTrue(config.messages().get("muted").contains("muted"));
 
         String secret = config.forwarding().secret();
         assertEquals(secret, ConfigLoader.load(file).forwarding().secret(), "the secret must be stable across loads");

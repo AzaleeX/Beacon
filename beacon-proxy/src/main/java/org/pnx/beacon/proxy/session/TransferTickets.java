@@ -18,7 +18,12 @@ public final class TransferTickets {
      * @param notice       chat message shown once the player arrived, or null
      * @param expiresAtMillis epoch milliseconds after which the ticket is ignored
      */
-    public record Ticket(String server, String notice, long expiresAtMillis) {
+    /** @param from the server the player leaves, "" when unknown (older cluster peers send none) */
+    public record Ticket(String server, String notice, long expiresAtMillis, String from) {
+
+        public Ticket(String server, String notice, long expiresAtMillis) {
+            this(server, notice, expiresAtMillis, "");
+        }
     }
 
     private final Map<String, Ticket> tickets = new ConcurrentHashMap<>();

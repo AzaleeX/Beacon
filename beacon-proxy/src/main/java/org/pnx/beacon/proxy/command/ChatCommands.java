@@ -19,7 +19,7 @@ import static org.pnx.beacon.proxy.command.BuiltinCommands.command;
  */
 final class ChatCommands {
 
-    static final String STAFF_CHAT = "beacon.command.staffchat";
+    static final String STAFF_CHAT = org.pnx.beacon.proxy.chat.ChatManager.STAFF_CHAT;
 
     private ChatCommands() {
     }
@@ -47,13 +47,39 @@ final class ChatCommands {
                     }
                 }), "reply");
         commands.register(null, "staffchat", command(STAFF_CHAT, "Talks to the staff of the whole network",
-                "/staffchat <message>", (source, args) -> {
+                "/staffchat [message]", (source, args) -> {
                     if (args.length == 0) {
-                        source.sendMessage("§cUsage: /staffchat <message>");
+                        if (source instanceof Player) {
+                            source.sendMessage(proxy.chat().toggleStaffMode(source.getName())
+                                    ? "§bStaff chat mode is on: your chat goes to the staff. §7/sc to stop."
+                                    : "§7Staff chat mode is off.");
+                        } else {
+                            source.sendMessage("§cUsage: /staffchat <message>");
+                        }
                         return;
                     }
                     staff(proxy, source, join(args, 0));
                 }), "sc");
+        commands.register(null, "ignore", command(null, "Ignores (or stops ignoring) a player's private messages",
+                "/ignore <player|list>", (source, args) -> ignore(proxy, source, args)));
+        commands.register(null, "msgtoggle", command(null, "Turns private messages on or off", "/msgtoggle",
+                (source, args) -> {
+                    if (!(source instanceof Player)) {
+                        source.sendMessage("Only players can use /msgtoggle.");
+                        return;
+                    }
+                    source.sendMessage(proxy.chat().toggleMessages(source.getName())
+                            ? "§aYou accept private messages again." : "§7You no longer accept private messages.");
+                }), "togglemsg");
+        commands.register(null, "socialspy", command("beacon.command.socialspy",
+                "Shows the private messages of the network", "/socialspy", (source, args) -> {
+                    if (!(source instanceof Player)) {
+                        source.sendMessage("Only players can use /socialspy.");
+                        return;
+                    }
+                    source.sendMessage(proxy.chat().toggleSpy(source.getName())
+                            ? "§aSocial spy is on." : "§7Social spy is off.");
+                }), "spy");
     }
 
     private static void send(BeaconProxy proxy, Map<String, String> lastPartner, CommandSource source, String name,
@@ -69,26 +95,55 @@ final class ChatCommands {
             source.sendMessage(messages.get("msg-self"));
             return;
         }
+        if (source instanceof Player from) {
+            var mute = proxy.chat().muteOf(from.getName());
+            if (mute.isPresent()) {
+                source.sendMessage(messages.get("muted", "reason", mute.get().reason(), "expires",
+                        proxy.chat().expiry(mute.get())));
+                return;
+            }
+            boolean staff = from.hasPermission("beacon.command.socialspy");
+            if (!staff && proxy.chat().ignores(to.getName(), from.getName())) {
+                source.sendMessage(messages.get("msg-ignored", "player", to.getName()));
+                return;
+            }
+            if (!staff && !proxy.chat().acceptsMessages(to.getName())) {
+                source.sendMessage(messages.get("msg-disabled", "player", to.getName()));
+                return;
+            }
+            message = proxy.chat().filter(message);
+        }
         to.sendMessage(messages.get("msg-received", "player", source.getName(), "server", serverOf(source),
                 "message", message));
         source.sendMessage(messages.get("msg-sent", "player", to.getName(), "server", serverOf(to), "message", message));
         lastPartner.put(key(source.getName()), to.getName());
         lastPartner.put(key(to.getName()), source.getName());
+        proxy.chat().spy(source.getName(), to.getName(), message);
+    }
+
+    private static void ignore(BeaconProxy proxy, CommandSource source, String[] args) {
+        if (!(source instanceof Player player)) {
+            source.sendMessage("Only players can use /ignore.");
+            return;
+        }
+        if (args.length == 0 || args[0].equalsIgnoreCase("list")) {
+            var ignored = proxy.chat().ignored(player.getName());
+            source.sendMessage(ignored.isEmpty() ? "§7You ignore nobody. §8(/ignore <player>)"
+                    : "§7You ignore: §f" + String.join("§8, §f", ignored.stream().sorted().toList()));
+            return;
+        }
+        String other = proxy.getPlayer(args[0]).map(Player::getName).orElse(args[0]);
+        if (other.equalsIgnoreCase(player.getName())) {
+            source.sendMessage("§cYou cannot ignore yourself.");
+            return;
+        }
+        source.sendMessage(proxy.chat().toggleIgnore(player.getName(), other)
+                ? "§7You now ignore the private messages of §f" + other + "§7."
+                : "§aYou no longer ignore §f" + other + "§a.");
     }
 
     private static void staff(BeaconProxy proxy, CommandSource source, String message) {
-        String line = proxy.config().messages().get("staff-chat", "player", source.getName(), "server", serverOf(source),
-                "message", message);
-        for (Player player : proxy.getPlayers()) {
-            if (player.hasPermission(STAFF_CHAT)) {
-                player.sendMessage(line);
-            }
-        }
-        if (source instanceof Player) {
-            proxy.getConsole().sendMessage(line);
-        } else {
-            source.sendMessage(line);
-        }
+        proxy.chat().staffChat(source.getName(), serverOf(source), !(source instanceof Player), message);
     }
 
     private static String serverOf(CommandSource source) {

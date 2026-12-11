@@ -61,9 +61,37 @@ server software, serving RakNet and NetherNet (WebRTC) players from one address.
 - Nightly CI: the `nightly` pre-release is updated in place (notes edited, assets replaced) instead of
   being deleted and recreated. The `nightly` tag moves to the new commit unless the
   `NIGHTLY_MOVE_TAG` repository variable is `false` or the manual run's `move-tag` box is unticked.
+- Chat moderation (`chat` section, added to existing configs): anti-flood (`min-interval-millis`),
+  repeated-message block, maximum length, blocked words masked as whole words (case and accent
+  aware), commands rate limit (`commands-per-second`) and logging of the commands players run.
+- Network mutes: `/gmute <player> [duration|perm] [reason]`, `/gunmute`, `/mutelist`. A muted player
+  can neither chat nor use the commands of `chat.muted-commands` (`/me`, `/say`, `/tell`…). Mutes are
+  saved in `chat.json` and expire on their own with a notice.
+- `/ignore <player|list>`, `/msgtoggle`, `/socialspy` (`beacon.command.socialspy`) for private
+  messages; `/staffchat` without a message toggles staff mode, where all chat goes to the staff.
+- Welcome lines after spawning, network join/leave messages (not on server switches) and automatic
+  announcements (`chat.announcements`, in order or random, `{online}` placeholder).
+- `chat.switch-cooldown-seconds`: delay between two server switches of a player.
+- New commands: `/ping [player]`, `/goto <player>`, `/pull <player>`, `/pinfo <player>`,
+  `/kickall [server] [reason]`, `/clearchat [server]`, `/alerttitle <title> [| subtitle]`, `/uptime`,
+  and `/glist [server]` for one server.
+- An unknown server in `/server` suggests the closest name ("Did you mean games?").
+- Player latency for NetherNet players, measured by Beacon (it was -1): `/ping`, `/pinfo`, REST API.
+- Plugin API: `PlayerChatEvent` (cancel or rewrite a chat message) and `PlayerCommandEvent` (cancel a
+  command, proxy or server).
+- REST: `GET /api/health` without a token (for load balancers and Docker health checks),
+  `GET/POST /api/mutes`, `DELETE /api/mutes/{name}`, title broadcasts (`title`, `subtitle`) and a
+  `title` player action. Prometheus: `beacon_mutes`, `beacon_chat_messages_total`,
+  `beacon_chat_refused_total`, `beacon_commands_refused_total`.
+- Signed forwarding names the server a player switched from (optional `from` field); Beacon-PNX gives
+  it to plugins with `BeaconPnxPlugin.getPreviousServer(player)` and `hasSwitchedIn(player)`.
+- Beacon-PNX `/beaconpnx` (`beacon.pnx.status`): forwarding and link state, and
+  `/beaconpnx player <name>` for what Beacon forwarded about a player (including where they came from).
 
 ### Fixed
 
+- `/pinfo` showed the NetherNet signaling URL (`http://host:19132:19132`) as the joined address.
+- Commands longer than 1024 characters are refused at the proxy instead of reaching the server.
 - Beacon-PNX: the 2FA freeze never froze anyone on servers that give players their own UUID (offline
   mode): link messages name the network UUID, now resolved from the forwarding data.
 - A switch refused with a translation key (`disconnectionScreen.notAllowed`) now gives a readable

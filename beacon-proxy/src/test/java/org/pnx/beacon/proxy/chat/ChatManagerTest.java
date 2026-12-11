@@ -1,0 +1,116 @@
+package org.pnx.beacon.proxy.chat;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.pnx.beacon.api.player.Player;
+import org.pnx.beacon.proxy.config.BeaconConfig;
+import org.pnx.beacon.proxy.config.ConfigLoader;
+
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class ChatManagerTest {
+
+    private final AtomicLong now = new AtomicLong(1_000_000);
+
+    private static BeaconConfig.Chat settings(List<String> words) {
+        return new BeaconConfig.Chat(1000, true, 20, words, "***", List.of("me", "say", "tell"), "", "",
+                List.of(), 0, false, List.of(), 3, 5, false);
+    }
+
+    private ChatManager manager(Path dir, BeaconConfig.Chat chat) throws Exception {
+        BeaconConfig.Messages messages = ConfigLoader.load(dir.resolve("config.yml")).messages();
+        return new ChatManager(null, () -> chat, () -> messages, dir.resolve("chat.json"), now::get);
+    }
+
+    /** A player with a name and no permission. */
+    static Player player(String name) {
+        return (Player) java.lang.reflect.Proxy.newProxyInstance(Player.class.getClassLoader(), new Class<?>[]{Player.class},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "getName" -> name;
+                    case "hasPermission" -> false;
+                    case "hashCode" -> name.hashCode();
+                    case "equals" -> proxy == args[0];
+                    default -> null;
+                });
+    }
+
+    @Test
+    void antiSpamLengthAndRepeats(@TempDir Path dir) throws Exception {
+        ChatManager chat = manager(dir, settings(List.of()));
+        Player steve = player("Steve");
+        assertTrue(chat.chat(steve, "hello").allowed());
+        assertFalse(chat.chat(steve, "again").allowed(), "too fast");
+        now.addAndGet(1500);
+        assertFalse(chat.chat(steve, "HELLO ").allowed(), "same message as before");
+        assertTrue(chat.chat(steve, "something else").allowed());
+        now.addAndGet(1500);
+        assertFalse(chat.chat(steve, "a message far too long for the limit").allowed());
+        assertEquals(5, chat.chatMessages());
+        assertEquals(3, chat.chatRefused());
+    }
+
+    @Test
+    void filterMasksWholeWordsOnly(@TempDir Path dir) throws Exception {
+        ChatManager chat = manager(dir, settings(List.of("bad", "très")));
+        assertEquals("this is *** and *** but badge stays", chat.filter("this is bad and BAD but badge stays"));
+        assertEquals("c'est *** bien", chat.filter("c'est TRÈS bien"));
+    }
+
+    @Test
+    void mutesBlockChatAndMutedCommandsThenExpire(@TempDir Path dir) throws Exception {
+        ChatManager chat = manager(dir, settings(List.of()));
+        Player alex = player("Alex");
+        chat.mute("alex", Duration.ofMinutes(10), "spam", "Admin");
+        assertFalse(chat.chat(alex, "hi").allowed());
+        assertTrue(chat.refuseMutedCommand(alex, "/me waves").isPresent());
+        assertTrue(chat.refuseMutedCommand(alex, "minecraft:tell Bob hi").isPresent());
+        assertTrue(chat.refuseMutedCommand(alex, "/spawn").isEmpty());
+        assertEquals("in 10m", chat.expiry(chat.muteOf("ALEX").orElseThrow()));
+        now.addAndGet(Duration.ofMinutes(11).toMillis());
+        assertTrue(chat.muteOf("Alex").isEmpty());
+        assertTrue(chat.chat(alex, "back").allowed());
+    }
+
+    @Test
+    void commandRateAndSwitchCooldown(@TempDir Path dir) throws Exception {
+        ChatManager chat = manager(dir, settings(List.of()));
+        Player bob = player("Bob");
+        assertTrue(chat.allowCommand(bob));
+        assertTrue(chat.allowCommand(bob));
+        assertTrue(chat.allowCommand(bob));
+        assertFalse(chat.allowCommand(bob), "4th command within a second");
+        now.addAndGet(1000);
+        assertTrue(chat.allowCommand(bob));
+
+        assertEquals(Optional.empty(), chat.switchCooldown(bob));
+        now.addAndGet(2000);
+        assertEquals(Optional.of(3L), chat.switchCooldown(bob));
+        now.addAndGet(3000);
+        assertEquals(Optional.empty(), chat.switchCooldown(bob));
+    }
+
+    @Test
+    void ignoresAndMutesSurviveARestart(@TempDir Path dir) throws Exception {
+        ChatManager chat = manager(dir, settings(List.of()));
+        assertTrue(chat.toggleIgnore("Steve", "Griefer"));
+        assertFalse(chat.toggleMessages("Alex"));
+        chat.mute("Spammer", null, "spam", "Admin");
+        chat.saveIfChanged();
+
+        ChatManager reloaded = manager(dir, settings(List.of()));
+        reloaded.load();
+        assertTrue(reloaded.ignores("steve", "GRIEFER"));
+        assertFalse(reloaded.acceptsMessages("alex"));
+        assertTrue(reloaded.muteOf("spammer").orElseThrow().isPermanent());
+        assertFalse(reloaded.toggleIgnore("Steve", "Griefer"), "toggling again stops ignoring");
+        assertFalse(reloaded.ignores("steve", "griefer"));
+    }
+}

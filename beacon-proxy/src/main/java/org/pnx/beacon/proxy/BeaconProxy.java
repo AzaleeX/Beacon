@@ -56,6 +56,7 @@ import org.pnx.beacon.proxy.scaling.ProcessLauncher;
 import org.pnx.beacon.proxy.scaling.ScalingManager;
 import org.pnx.beacon.proxy.scaling.ServerLauncher;
 import org.pnx.beacon.proxy.scheduler.SchedulerImpl;
+import org.pnx.beacon.proxy.chat.ChatManager;
 import org.pnx.beacon.proxy.security.Firewall;
 import org.pnx.beacon.proxy.security.NetworkShield;
 import org.pnx.beacon.proxy.server.BackendServerImpl;
@@ -139,6 +140,7 @@ public final class BeaconProxy implements ProxyServer {
     private final QueueManager queue;
     private final RejoinManager rejoins;
     private final AccountManager accounts;
+    private final ChatManager chat;
     private final NetworkShield shield;
     private final ClusterManager cluster;
     private ScalingManager scaling;
@@ -155,6 +157,7 @@ public final class BeaconProxy implements ProxyServer {
         this.queue = new QueueManager(this);
         this.rejoins = new RejoinManager(this);
         this.accounts = new AccountManager(this, this.dataDirectory);
+        this.chat = new ChatManager(this, this.dataDirectory.resolve("chat.json"));
         this.shield = new NetworkShield(this.dataDirectory);
         this.cluster = new ClusterManager(this);
         this.scaling = new ScalingManager(this, new ProcessLauncher(this.dataDirectory));
@@ -200,6 +203,7 @@ public final class BeaconProxy implements ProxyServer {
         maintenance.load();
         dataStore.load();
         accounts.load();
+        chat.start();
         shield.load(config.shield(), blockingExecutor);
         BuiltinCommands.register(this, commands);
 
@@ -434,6 +438,7 @@ public final class BeaconProxy implements ProxyServer {
         }, HOUSEKEEPING, HOUSEKEEPING);
         scheduler.repeat(null, dataStore::saveIfChanged, DATA_SAVE, DATA_SAVE);
         scheduler.repeat(null, accounts::saveIfChanged, DATA_SAVE, DATA_SAVE);
+        scheduler.repeat(null, chat::tick, Duration.ofSeconds(1), Duration.ofSeconds(1));
         scheduler.repeat(null, queue::tick, QUEUE_TICK, QUEUE_TICK);
         Duration scalingCheck = Duration.ofSeconds(config.scaling().checkIntervalSeconds());
         scheduler.repeat(null, scaling::tick, scalingCheck, scalingCheck);
@@ -587,6 +592,7 @@ public final class BeaconProxy implements ProxyServer {
             stopStep("Beacon link", link::stop);
             stopStep("shared data", dataStore::saveIfChanged);
             stopStep("accounts", accounts::saveIfChanged);
+            stopStep("chat", chat::saveIfChanged);
             stopStep("database", () -> {
                 if (database != null) {
                     database.close();
@@ -716,6 +722,10 @@ public final class BeaconProxy implements ProxyServer {
 
     public RejoinManager rejoins() {
         return rejoins;
+    }
+
+    public ChatManager chat() {
+        return chat;
     }
 
     public AccountManager accounts() {

@@ -53,6 +53,9 @@ public final class ForwardingCodec {
         if (data.switching()) {
             // Optional: older backends ignore fields they do not know.
             fields.put("sw", "1");
+            if (!data.fromServer().isEmpty()) {
+                fields.put("from", data.fromServer());
+            }
         }
 
         StringBuilder query = new StringBuilder();
@@ -117,7 +120,8 @@ public final class ForwardingCodec {
                     required(fields, "mid"),
                     Boolean.parseBoolean(required(fields, "online")),
                     Long.parseLong(required(fields, "iat")),
-                    "1".equals(fields.get("sw")));
+                    "1".equals(fields.get("sw")),
+                    fields.getOrDefault("from", ""));
             long age = nowMillis - data.issuedAt();
             if (age > maxAge.toMillis() || age < -FUTURE_SKEW_MILLIS) {
                 throw new ForwardingException("forwarding data expired (check that clocks are in sync)");
