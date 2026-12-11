@@ -45,6 +45,14 @@ final class MaintenanceCommand {
         String first = args[0].toLowerCase(Locale.ROOT);
         switch (first) {
             case "on", "off" -> {
+                if (args.length > 1 && Durations.parse(args[1]).isEmpty() && proxy.servers().get(args[1]).isPresent()) {
+                    // "/maintenance on games" reads as "/maintenance games on"
+                    String[] reordered = args.clone();
+                    reordered[0] = args[1];
+                    reordered[1] = args[0];
+                    run(proxy, source, reordered);
+                    return;
+                }
                 if (!validDelay(args, 1, source)) {
                     return;
                 }

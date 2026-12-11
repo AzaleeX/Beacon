@@ -21,6 +21,12 @@ class SessionUnitTest {
         assertEquals(InetSocketAddress.createUnresolved("play.example.com", 19133),
                 ProxiedPlayer.parseHostPort("play.example.com", 19133));
         assertEquals(InetSocketAddress.createUnresolved("::1", 19140), ProxiedPlayer.parseHostPort("[::1]:19140", 1));
+        // NetherNet clients send the signaling URL as their server address
+        assertEquals(InetSocketAddress.createUnresolved("127.0.0.1", 19132),
+                ProxiedPlayer.parseHostPort("http://127.0.0.1:19132:19132", 1));
+        assertEquals(InetSocketAddress.createUnresolved("play.example.com", 19140),
+                ProxiedPlayer.parseHostPort("https://play.example.com:19140/signaling", 1));
+        assertEquals(InetSocketAddress.createUnresolved("fe80::1", 19132), ProxiedPlayer.parseHostPort("fe80::1", 19132));
         assertNull(ProxiedPlayer.parseHostPort("", 19132));
         assertNull(ProxiedPlayer.parseHostPort("host:notaport", 19132));
         assertNull(ProxiedPlayer.parseHostPort("host:70000", 19132));

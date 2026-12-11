@@ -45,6 +45,11 @@ public final class BedrockConnection extends ChannelInboundHandlerAdapter {
 
     public static final String NAME = "beacon-connection";
     private static final Logger LOGGER = LoggerFactory.getLogger(BedrockConnection.class);
+    /**
+     * Every packet in and out, one line each, at TRACE: turn it on in log4j2.xml with
+     * {@code <Logger name="beacon.packets" level="TRACE"/>} to see what a client or server really sent.
+     */
+    private static final Logger PACKETS = LoggerFactory.getLogger("beacon.packets");
     /** How long a disconnected peer gets to read the disconnect message before the socket closes. */
     private static final long DISCONNECT_GRACE_MILLIS = 1500;
     /** Uncompressed size after which queued packets are flushed as a batch of their own. */
@@ -155,6 +160,11 @@ public final class BedrockConnection extends ChannelInboundHandlerAdapter {
                 new BedrockEncryptionDecoder(key, Crypto.createCipher(ctr, false, key)));
     }
 
+    /** The helper packets are written with; set item definitions on it to send packets carrying items. */
+    public BedrockCodecHelper helper() {
+        return helper;
+    }
+
     /** Queues a packet; it leaves with the next {@link #flush()}. */
     public void send(BedrockPacket packet) {
         if (!isClosing()) {
@@ -165,7 +175,7 @@ public final class BedrockConnection extends ChannelInboundHandlerAdapter {
     public void sendImmediately(BedrockPacket packet) {
         if (!isClosing()) {
             pendingBytes = 0;
-            channel.writeAndFlush(encode(packet));
+            channel.writeAndFlush(traced(encode(packet)));
         }
     }
 
@@ -184,6 +194,9 @@ public final class BedrockConnection extends ChannelInboundHandlerAdapter {
      * a batch is cut as soon as it grows past {@link #MAX_BATCH_PAYLOAD}.
      */
     private void queue(BedrockPacketWrapper wrapper) {
+        if (PACKETS.isTraceEnabled()) {
+            trace("->", wrapper.getPacketId(), wrapper.getPacketBuffer().readableBytes());
+        }
         pendingBytes += wrapper.getPacketBuffer().readableBytes();
         channel.write(wrapper);
         if (pendingBytes >= MAX_BATCH_PAYLOAD) {
@@ -207,9 +220,9 @@ public final class BedrockConnection extends ChannelInboundHandlerAdapter {
             return;
         }
         DisconnectPacket packet = new DisconnectPacket();
-        packet.getMessages().setMessage(reason);
+        packet.getMessages().setMessage(plainText(reason));
         try {
-            channel.writeAndFlush(encode(packet));
+            channel.writeAndFlush(traced(encode(packet)));
         } catch (RuntimeException e) {
             LOGGER.debug("[{}] cannot encode the disconnect packet", label, e);
         }
@@ -272,6 +285,9 @@ public final class BedrockConnection extends ChannelInboundHandlerAdapter {
     public void channelRead(ChannelHandlerContext ctx, Object msg) {
         try {
             if (msg instanceof BedrockPacketWrapper wrapper) {
+                if (PACKETS.isTraceEnabled()) {
+                    trace("<-", wrapper.getPacketId(), wrapper.getPacketBuffer().readableBytes());
+                }
                 handler.handle(wrapper);
             }
         } catch (Throwable t) {
@@ -331,6 +347,27 @@ public final class BedrockConnection extends ChannelInboundHandlerAdapter {
         }
         LOGGER.debug("[{}] connection error", label, cause);
         close("Bad packet");
+    }
+
+    /**
+     * The disconnect screen of recent clients (seen on 1.26.70) prints formatting codes as they are, "§cYou are
+     * banned" instead of red text: it gets the message without them.
+     */
+    static String plainText(String message) {
+        return message == null ? "" : message.replaceAll("§.?", "");
+    }
+
+    private BedrockPacketWrapper traced(BedrockPacketWrapper wrapper) {
+        if (PACKETS.isTraceEnabled()) {
+            trace("->", wrapper.getPacketId(), wrapper.getPacketBuffer().readableBytes());
+        }
+        return wrapper;
+    }
+
+    private void trace(String direction, int id, int bytes) {
+        var definition = codec.getPacketDefinition(id);
+        String name = definition == null ? "#" + id : definition.getFactory().get().getPacketType().name();
+        PACKETS.trace("[{}] {} {} ({} bytes)", label, direction, name, bytes);
     }
 
     private static String rootMessage(Throwable t) {

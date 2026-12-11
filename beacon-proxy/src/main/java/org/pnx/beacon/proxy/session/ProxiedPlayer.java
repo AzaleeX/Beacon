@@ -30,6 +30,7 @@ import org.cloudburstmc.protocol.bedrock.packet.ServerboundLoadingScreenPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SubChunkRequestPacket;
 import org.cloudburstmc.protocol.bedrock.packet.PlayerActionPacket;
 import org.cloudburstmc.protocol.bedrock.packet.RequestChunkRadiusPacket;
+import org.cloudburstmc.protocol.bedrock.packet.ItemRegistryPacket;
 import org.cloudburstmc.protocol.bedrock.packet.RespawnPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ResourcePackClientResponsePacket;
 import org.cloudburstmc.protocol.bedrock.packet.ResourcePackStackPacket;
@@ -127,6 +128,16 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
     private final WorldTracker tracker;
     private final Set<Integer> trackedPackets;
     private final Set<Integer> swappablePackets;
+    /** The once-per-connection registries the client already has, so a switch does not send them twice. */
+    private final SessionRegistries registries;
+    private final RelayDefinitions definitions = new RelayDefinitions();
+    /** Registries already reported as differing between servers, to warn once each. */
+    private final Set<Integer> reportedRegistries = new java.util.HashSet<>();
+    /**
+     * The current server showed the death screen and the player has not respawned yet. A dead client cannot
+     * be fast switched: the new server has a living player and ignores its respawn, leaving it stuck.
+     */
+    private boolean dead;
     /** Entity id translation after a fast switch; null while the ids match. */
     private EntityIdSwap swap;
     private FastTransfer fastTransfer;
@@ -145,6 +156,7 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
         this.tracker = fast ? new WorldTracker() : null;
         this.trackedPackets = fast ? packetIds(WorldTracker.TRACKED) : Set.of();
         this.swappablePackets = fast ? EntityIdSwap.affectedPackets(codecs.full()) : Set.of();
+        this.registries = new SessionRegistries(codecs.full());
     }
 
     private Set<Integer> packetIds(Set<Class<? extends BedrockPacket>> types) {
@@ -357,6 +369,8 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
             // the old server's chunks. Only a reconnect clears them.
             LOGGER.info("{} reconnects to {}: it sends chunks differently from {} (different PowerNukkitX versions?)",
                     getName(), target.getName(), currentServer.getName());
+        } else if (tracker != null && dead) {
+            LOGGER.info("{} reconnects to {}: dead players cannot be fast switched", getName(), target.getName());
         } else if (tracker != null && tracker.clientRuntimeId >= 0 && fastTransfer == null && backend != null && backend.isReady()) {
             LOGGER.info("{} is switching to {} (fast)", getName(), target.getName());
             fastTransfer = new FastTransfer(target, notice);
@@ -376,6 +390,8 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
         TransferPacket transfer = new TransferPacket();
         transfer.setServerAddress(reconnect.getHostString());
         transfer.setServerPort(reconnect.getPort());
+        LOGGER.debug("{} is sent to {}:{} (joined through {})", getName(), reconnect.getHostString(),
+                reconnect.getPort(), identity.serverAddress());
         client.sendImmediately(transfer);
 
         if (backend != null) {
@@ -409,6 +425,21 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
             return null;
         }
         String host = value.trim();
+        // NetherNet clients send the signaling URL they joined, e.g. "http://127.0.0.1:19132:19132":
+        // a transfer to that would fail with "invalid IP address".
+        int scheme = host.indexOf("://");
+        if (scheme > 0) {
+            host = host.substring(scheme + 3);
+            int path = host.indexOf('/');
+            if (path >= 0) {
+                host = host.substring(0, path);
+            }
+            String[] parts = host.split(":", -1);
+            if (!host.startsWith("[") && parts.length > 2 && java.util.Arrays.stream(parts).skip(1)
+                    .allMatch(part -> !part.isEmpty() && part.chars().allMatch(Character::isDigit))) {
+                host = parts[0] + ":" + parts[1];
+            }
+        }
         int port = defaultPort;
         int colon = host.lastIndexOf(':');
         if (colon > 0 && host.indexOf(':') == colon) {
@@ -495,6 +526,11 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
 
     @Override
     public void onBackendPacket(BackendConnection connection, BedrockPacketWrapper wrapper) {
+        if (wrapper.getPacketId() == codecs.full().getPacketDefinition(ItemRegistryPacket.class).getId()
+                && decode(wrapper) instanceof ItemRegistryPacket registry) {
+            definitions.items(registry.getItemData());
+            definitions.install(client.helper());
+        }
         FastTransfer fast = fastTransfer;
         if (fast != null && connection == fast.connection && fast.handle(wrapper)) {
             return;
@@ -524,6 +560,25 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
     /** Relays a server packet, swapping entity ids and noting what it shows when fast switching is on. */
     private void relayToClient(BedrockPacketWrapper wrapper) {
         int id = wrapper.getPacketId();
+        ByteBuf body = wrapper.getPacketBuffer().slice();
+        body.skipBytes(Math.min(wrapper.getHeaderLength(), body.readableBytes()));
+        switch (registries.check(id, body)) {
+            case DUPLICATE -> {
+                return;
+            }
+            case CHANGED -> {
+                if (reportedRegistries.add(id)) {
+                    LOGGER.warn("{} sends {} different from the previous server's: players switching there without "
+                                    + "reconnecting may see wrong items, trims or biomes. Give both servers the same "
+                                    + "content, or use transfer.mode: reconnect", currentServer == null ? "A server"
+                                    : currentServer.getName(),
+                            codecs.full().getPacketDefinition(id) == null ? "packet " + id
+                                    : codecs.full().getPacketDefinition(id).getFactory().get().getClass().getSimpleName());
+                }
+            }
+            case FORWARD -> {
+            }
+        }
         if (tracker != null && id == codecs.full().getPacketDefinition(LevelChunkPacket.class).getId()) {
             // Servers of different versions send chunks differently: follow the one the client now gets.
             subChunkRequests = requestsSubChunks(wrapper);
@@ -533,6 +588,13 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
         }
         BedrockPacket decoded = null;
         boolean changed = false;
+        if (id == respawnId()) {
+            decoded = decode(wrapper);
+            if (decoded instanceof RespawnPacket respawn) {
+                // Searching: the death screen is up (or a join begins); ready: the player is back in the world.
+                dead = respawn.getState() == PlayerRespawnState.SEARCHING_FOR_SPAWN;
+            }
+        }
         if (swap != null && swappablePackets.contains(id) && swap.mayContain(wrapper.getPacketBuffer())) {
             decoded = decode(wrapper);
             changed = decoded != null && swap.rewrite(decoded);
@@ -561,11 +623,15 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
         try {
             buffer.skipBytes(wrapper.getHeaderLength());
             BedrockCodec codec = codecs.full();
-            return codec.tryDecode(codec.createHelper(), buffer, wrapper.getPacketId(), PacketRecipient.CLIENT);
+            return codec.tryDecode(definitions.serverHelper(codec), buffer, wrapper.getPacketId(), PacketRecipient.CLIENT);
         } catch (Exception e) {
             LOGGER.debug("Cannot read packet {} for {}", wrapper.getPacketId(), getName(), e);
             return null;
         }
+    }
+
+    private int respawnId() {
+        return codecs.full().getPacketDefinition(RespawnPacket.class).getId();
     }
 
     private int availableCommandsId() {
@@ -760,7 +826,7 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
             return;
         }
         if (tracker != null && wrapper.getPacketId() == codecs.full().getPacketDefinition(RequestChunkRadiusPacket.class).getId()
-                && decode(wrapper) instanceof RequestChunkRadiusPacket radius) {
+                && decodeFromClient(wrapper) instanceof RequestChunkRadiusPacket radius) {
             chunkRadius = Math.max(2, Math.min(32, radius.getChunkRadius()));
         }
         forwardToBackend(wrapper);
@@ -820,7 +886,7 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
         try {
             buffer.skipBytes(wrapper.getHeaderLength());
             BedrockCodec codec = codecs.full();
-            return codec.tryDecode(codec.createHelper(), buffer, wrapper.getPacketId(), PacketRecipient.SERVER);
+            return codec.tryDecode(definitions.helper(codec), buffer, wrapper.getPacketId(), PacketRecipient.SERVER);
         } catch (Exception e) {
             LOGGER.debug("Cannot read packet {} from {}", wrapper.getPacketId(), getName(), e);
             return null;
@@ -864,6 +930,7 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
         private static final int LOADING_SCREEN_PROTOCOL = 712;
         /** How long a change waits for the client's loading screen to close once acknowledged. */
         private static final long LOADING_SCREEN_WAIT_SECONDS = 5;
+        private static final long UNOPENED_SCREEN_WAIT_MILLIS = 1500;
 
         private final BackendServerImpl target;
         private final String notice;
@@ -879,6 +946,10 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
         private final java.util.TreeMap<Integer, Integer> clientPackets = new java.util.TreeMap<>();
         /** The new server's packets received during the first dimension change. */
         private final ArrayDeque<BedrockPacketWrapper> held = new ArrayDeque<>();
+        private boolean respawnAnswered;
+        private int loadingScreens;
+        /** The client reported opening a loading screen for the current change. */
+        private boolean screenOpened;
         private Phase phase = Phase.CONNECTING;
         private long serverRuntimeId;
         private Vector3f spawn;
@@ -936,7 +1007,10 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
                     advance();
                     return true;
                 }
-                if (action.getAction() == PlayerActionType.RESPAWN) {
+                if (action.getAction() == PlayerActionType.RESPAWN && !respawnAnswered) {
+                    // Once only: a client that asks again is not satisfied by it, and answering every time
+                    // makes the two ping-pong forever.
+                    respawnAnswered = true;
                     // The client respawns after a dimension change it took for a respawn: finish it here,
                     // the new server has no respawn going on and would leave the player frozen.
                     RespawnPacket ready = new RespawnPacket();
@@ -950,6 +1024,9 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
             } else if (wrapper.getPacketId() == codecs.full().getPacketDefinition(ServerboundLoadingScreenPacket.class).getId()
                     && decodeFromClient(wrapper) instanceof ServerboundLoadingScreenPacket screen) {
                 note("client loading screen " + screen.getType());
+                if (screen.getType() == ServerboundLoadingScreenPacketType.START_LOADING_SCREEN) {
+                    screenOpened = true;
+                }
                 if (screen.getType() == ServerboundLoadingScreenPacketType.END_LOADING_SCREEN) {
                     screenClosed = true;
                     advance();
@@ -987,13 +1064,19 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
             }
             if (screens) {
                 int awaited = changes;
+                // A client that opened its loading screen reports closing it: wait for that. One that
+                // acknowledged without opening any (seen on 1.26.70) never will, and gets a short grace.
+                boolean opened = screenOpened;
+                long wait = opened ? LOADING_SCREEN_WAIT_SECONDS * 1000L : UNOPENED_SCREEN_WAIT_MILLIS;
                 loop.schedule(() -> {
-                    if (fastTransfer == this && changes == awaited && !screenClosed) {
-                        note("loading screen still open, going on");
+                    if (fastTransfer == this && changes == awaited && !screenClosed && !opened && screenOpened) {
+                        advance(); // the screen opened late: give it the full wait
+                    } else if (fastTransfer == this && changes == awaited && !screenClosed) {
+                        note(screenOpened ? "loading screen still open, going on" : "no loading screen, going on");
                         screenClosed = true;
                         advance();
                     }
-                }, LOADING_SCREEN_WAIT_SECONDS, TimeUnit.SECONDS);
+                }, wait, TimeUnit.MILLISECONDS);
                 return;
             }
             onDimensionChanged();
@@ -1172,12 +1255,16 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
             changes++;
             changeAcked = false;
             screenClosed = false;
+            screenOpened = false;
             ChangeDimensionPacket change = new ChangeDimensionPacket();
             change.setDimension(dimension);
             change.setPosition(position);
             // Not a respawn: with it set the client goes on to respawn the player and waits for the server to
             // finish that, which a living player's server never does. PowerNukkitX and Spectrum leave it off.
             change.setRespawn(false);
+            // Without an id the client never reports its loading screen closing, and each change then waits
+            // for the full timeout: a fast switch took over ten seconds.
+            change.setLoadingScreenId(++loadingScreens);
             client.send(change);
             // The client plays the portal sound on dimension changes.
             stopSounds();

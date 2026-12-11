@@ -26,6 +26,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class NetworkUnitTest {
 
     @Test
+    void disconnectScreensGetTextWithoutFormattingCodes() {
+        assertEquals("You are banned from this network.\nReason: grief",
+                BedrockConnection.plainText("§cYou are banned from this network.\n§7Reason: §fgrief"));
+        assertEquals("plain", BedrockConnection.plainText("plain§"));
+        assertEquals("", BedrockConnection.plainText(null));
+    }
+
+    @Test
     void knownProtocolsUseTheirOwnCodec() {
         ProtocolCodecs codecs = new ProtocolCodecs(true);
         int latest = codecs.latest().getProtocolVersion();

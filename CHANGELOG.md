@@ -52,6 +52,8 @@ server software, serving RakNet and NetherNet (WebRTC) players from one address.
   in a volume.
 - The first time a backend server does not answer, the log says what to check.
 - Support for PowerNukkitX 3.0.8 and Bedrock 1.26.70 (protocol 2259).
+- Packet trace: `<Logger name="beacon.packets" level="TRACE"/>` in `log4j2.xml` logs every packet in and
+  out, one line each, to see what a client or a server really sent.
 
 ### Fixed
 
@@ -83,5 +85,24 @@ server software, serving RakNet and NetherNet (WebRTC) players from one address.
   keeping the old one.
 - NetherNet media now binds `nethernet.webrtc-port`; it used ephemeral UDP ports before, which no port
   forward covers.
+- Fast switch: the client no longer floods its chat with "Duplicate entries" errors (armor trims) after
+  a switch. Registries the client keeps for the whole session (trims, items, biomes, voxel shapes...)
+  are sent once; a server sending a different one is reported, as it needs `transfer.mode: reconnect`.
+- Fast switch took over ten seconds on recent clients: the dimension changes had no loading screen id,
+  so the client never reported its loading screen closing and every change waited for the timeout.
+  Switches now take about 400 ms.
+- A dead player (death screen up) is no longer fast switched, which left them stuck on "Respawning";
+  they reconnect instead. The proxy answers a client's respawn request only once per switch.
+- Reconnects, fallbacks after a crash and switches of dead players failed for NetherNet players with
+  "invalid IP address": their server address is the signaling URL (`http://host:port:port`), which was
+  sent back as is.
+- Dropped items and other packets carrying items could not be read once items come in an
+  `ItemRegistryPacket` (protocol 2259), so their entity ids were not translated after a switch.
+- The client's view distance was never read: its `RequestChunkRadiusPacket` was decoded as a server
+  packet.
+- Disconnect screens of recent clients print formatting codes as is ("§cYou are banned"): kick, ban and
+  shutdown messages are sent without them.
+- `/maintenance on <server>` is understood as `/maintenance <server> on` instead of failing with
+  "<server> is not a delay".
 
 [Unreleased]: https://github.com/PowerNukkitX/Beacon/commits/dev
