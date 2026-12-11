@@ -463,6 +463,12 @@ public final class BeaconProxy implements ProxyServer {
                             "state", status.state().name().toLowerCase(), "latency", status.latencyMillis()));
                     if (status.state() == ServerStatus.State.ONLINE) {
                         LOGGER.info("Server {} is online ({} ms)", server.getName(), status.latencyMillis());
+                    } else if (status.state() == ServerStatus.State.OFFLINE
+                            && previous.state() == ServerStatus.State.UNKNOWN) {
+                        // First check: usually a server not started yet or a wrong address, say where to look.
+                        LOGGER.warn("Server {} is not answering on {} ({}). Start it, or fix servers.{}.address in "
+                                        + "config.yml; Beacon keeps checking.", server.getName(),
+                                server.getInfo().address(), server.getInfo().transport().configName(), server.getName());
                     } else if (status.state() == ServerStatus.State.OFFLINE) {
                         LOGGER.warn("Server {} is not answering ({})", server.getName(), server.getInfo().address());
                     }

@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- The console layouts below are defaults: Beacon replaces them with the "console" section of config.yml. -->
 <!-- No "packages" attribute: the console plugins are found through the merged Log4j2Plugins.dat cache. -->
-<Configuration status="WARN" shutdownHook="disable">
+<!-- status="ERROR": no "Advanced terminal features are not available" notice when there is no terminal (Docker, services). -->
+<Configuration status="ERROR" shutdownHook="disable">
     <Appenders>
         <TerminalConsole name="Console">
             <PatternLayout pattern="%highlightError{[%d{HH:mm:ss} %level]: %minecraftFormatting{%msg}%n%xEx}"/>

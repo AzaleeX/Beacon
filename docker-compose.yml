@@ -1,0 +1,22 @@
+# docker compose up -d       start Beacon in the background
+# docker compose logs -f     follow the log
+# docker attach beacon       the console (detach with Ctrl+P then Ctrl+Q)
+#
+# config.yml and everything Beacon writes live in ./data. Edit data/config.yml, then type "breload" in the
+# console or run "docker compose restart".
+services:
+  beacon:
+    build: .
+    container_name: beacon
+    restart: unless-stopped
+    stdin_open: true
+    tty: true
+    volumes:
+      - ./data:/data
+    ports:
+      - "19132:19132/udp"   # Bedrock players (RakNet)
+      - "19132:19132/tcp"   # NetherNet signaling
+      - "19136:19136/udp"   # NetherNet WebRTC media
+      - "19300:19300/tcp"   # Beacon-PNX link, only if your servers run elsewhere
+    environment:
+      JAVA_OPTS: "-Xms1G -Xmx1G -XX:+UseG1GC -XX:MaxGCPauseMillis=50 -XX:+ExitOnOutOfMemoryError"

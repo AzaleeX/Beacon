@@ -43,3 +43,6 @@ bin/
 .DS_Store
 /.idea
 /beacon-proxy/logs
+
+### Docker compose data ###
+/data/

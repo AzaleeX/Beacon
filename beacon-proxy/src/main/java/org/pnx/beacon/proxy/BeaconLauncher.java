@@ -13,17 +13,57 @@ import java.util.concurrent.atomic.AtomicReference;
 
 public final class BeaconLauncher {
 
-    private static final Logger LOGGER = LoggerFactory.getLogger("Beacon");
+    /**
+     * Created on first use, so --version and --help neither start Log4j nor create logs/ in the folder
+     * they are run from.
+     */
+    private static final class Log {
+        static final Logger LOGGER = LoggerFactory.getLogger("Beacon");
+    }
 
     private BeaconLauncher() {
     }
 
+    private static final String USAGE = """
+            Usage: java -jar Beacon.jar [option]
+
+            Without an option Beacon starts, in the current folder (config.yml, logs, plugins...).
+            On the first start an interactive wizard writes config.yml.
+
+            Options:
+              --setup, --wizard     run the setup wizard again, then start
+              --version, -v         print the version and what this build supports
+              --version --json      the same, as JSON
+              --help, -h            print this help
+
+            Once started, type "help" in the console for the commands.
+            Documentation: https://github.com/PowerNukkitX/Beacon""";
+
     public static void main(String[] args) {
-        if (args.length > 0 && (args[0].equalsIgnoreCase("--version") || args[0].equalsIgnoreCase("-v"))) {
-            VersionInfo info = VersionInfo.current();
-            boolean json = args.length > 1 && args[1].equalsIgnoreCase("--json");
-            System.out.println(json ? info.json() : info.text());
-            return;
+        String option = args.length > 0 ? args[0].toLowerCase(java.util.Locale.ROOT) : "";
+        switch (option) {
+            case "--version", "-v" -> {
+                // Loading the codecs starts logging: give it a config without appenders, so no logs/ folder.
+                System.setProperty("log4j2.configurationFile", "log4j2-cli.xml");
+                VersionInfo info = VersionInfo.current();
+                boolean json = args.length > 1 && args[1].equalsIgnoreCase("--json");
+                System.out.println(json ? info.json() : info.text());
+                return;
+            }
+            case "--help", "-h", "-?", "/?" -> {
+                System.out.println(USAGE);
+                return;
+            }
+            case "", "--setup", "--wizard" -> {
+                // Start, below.
+            }
+            default -> {
+                System.err.println("Unknown option: " + args[0]);
+                System.err.println();
+                System.err.println(USAGE);
+                System.exit(2);
+                return;
+            }
         }
         // Leak detection costs CPU on every buffer; enable it always with -Dio.netty.leakDetection.level.
         if (System.getProperty("io.netty.leakDetection.level") == null) {
@@ -54,7 +94,7 @@ public final class BeaconLauncher {
             if (!proxy.isRestartRequested()) {
                 break;
             }
-            LOGGER.info("Starting Beacon again");
+            Log.LOGGER.info("Starting Beacon again");
             proxy = start(dataDirectory);
             if (proxy == null) {
                 exit(1);
@@ -77,7 +117,7 @@ public final class BeaconLauncher {
                     && folder.getFileName().toString().equals("libs") && folder.getParent() != null
                     && folder.getParent().getFileName() != null
                     && folder.getParent().getFileName().toString().equals("build")) {
-                LOGGER.warn("Beacon runs from the build folder ({}). A rebuild replaces this jar while it runs and "
+                Log.LOGGER.warn("Beacon runs from the build folder ({}). A rebuild replaces this jar while it runs and "
                         + "\"gradlew clean\" deletes your config: copy Beacon.jar to its own folder and run it there.", folder);
             }
         } catch (Exception ignored) {
@@ -92,14 +132,14 @@ public final class BeaconLauncher {
             proxy.start();
             return proxy;
         } catch (ConfigException e) {
-            LOGGER.error(e.getMessage());
-            LOGGER.error("Fix config.yml and start Beacon again.");
+            Log.LOGGER.error(e.getMessage());
+            Log.LOGGER.error("Fix config.yml and start Beacon again.");
         } catch (Throwable t) {
             if (isPortInUse(t) && proxy.config() != null) {
-                LOGGER.error("Port {} (UDP) is already used by another program, maybe another Beacon or a server. "
+                Log.LOGGER.error("Port {} (UDP) is already used by another program, maybe another Beacon or a server. "
                         + "Stop it or change listener.port in config.yml.", proxy.config().listener().port());
             } else {
-                LOGGER.error("Beacon failed to start", t);
+                Log.LOGGER.error("Beacon failed to start", t);
             }
         }
         proxy.shutdown("Startup failed");

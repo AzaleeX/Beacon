@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Used by "java -jar Beacon.jar (version option)": prints nothing and writes no logs folder. -->
+<Configuration status="OFF">
+    <Loggers>
+        <Root level="OFF"/>
+    </Loggers>
+</Configuration>

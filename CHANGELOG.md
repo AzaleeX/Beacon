@@ -42,6 +42,15 @@ server software, serving RakNet and NetherNet (WebRTC) players from one address.
 - Interactive first-run setup wizard (`java -jar Beacon.jar --wizard`).
 - `java -jar Beacon.jar --version` (and `--version --json`) prints the build's version and what it
   is compatible with.
+- `java -jar Beacon.jar --help`; an unknown option prints the help instead of starting.
+- Misspelt or misplaced `config.yml` keys are reported at startup and on `breload`, with the closest
+  known key (`unknown setting 'listener.max-player' is ignored, did you mean 'max-players'?`), instead
+  of being ignored silently.
+- `start.sh` and `start.bat` with every release: they check for Java 25 and set the memory
+  (`BEACON_MEMORY`).
+- `Dockerfile` and `docker-compose.yml`: Beacon in a container, as an unprivileged user, with its data
+  in a volume.
+- The first time a backend server does not answer, the log says what to check.
 - Support for PowerNukkitX 3.0.8 and Bedrock 1.26.70 (protocol 2259).
 
 ### Fixed

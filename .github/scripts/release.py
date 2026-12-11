@@ -56,6 +56,8 @@ ASSETS = {
     "Beacon.jar": "The proxy: `java -jar Beacon.jar`",
     "Beacon-PNX.jar": "Companion plugin, in `plugins/` of every PowerNukkitX server",
     "beacon-api": "Plugin API, a compile-only dependency for Beacon plugins",
+    "start.sh": "Starts Beacon on Linux and macOS, next to `Beacon.jar` (checks Java, sets memory)",
+    "start.bat": "Starts Beacon on Windows, next to `Beacon.jar`",
     "SHA256SUMS": "Checksums of the files above",
 }
 
@@ -467,7 +469,8 @@ UPGRADE_STEPS = """<details>
 <summary><b>How to upgrade</b></summary>
 
 1. Stop Beacon with `end` in its console.
-2. Replace `Beacon.jar`, and `Beacon-PNX.jar` in `plugins/` of every PowerNukkitX server.
+2. Replace `Beacon.jar`, and `Beacon-PNX.jar` in `plugins/` of every PowerNukkitX server. With Docker,
+   `docker compose build --pull && docker compose up -d` instead.
 3. Start Beacon. New `config.yml` sections are appended on their own; the previous file is kept as
    `config.yml.bak`.
 4. Keep `nethernet-identity.pem` and the `nethernet/` folder: players pin the identity key and the NXS

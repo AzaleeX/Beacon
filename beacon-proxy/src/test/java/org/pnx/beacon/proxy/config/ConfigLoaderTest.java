@@ -201,6 +201,50 @@ class ConfigLoaderTest {
     }
 
     @Test
+    void theBundledConfigHasNoUnknownKeys() throws Exception {
+        java.util.List<String> warnings = new java.util.ArrayList<>();
+        String template = ConfigLoader.withSecrets(ConfigLoader.defaultTemplate());
+        ConfigLoader.parse(new StringReader(template), "config.yml", warnings::add);
+        assertEquals(java.util.List.of(), warnings);
+
+        // Modules switched on read their whole section: their keys must all be known too.
+        warnings.clear();
+        String enabled = template.replace("enabled: false", "enabled: true");
+        try {
+            ConfigLoader.parse(new StringReader(enabled), "config.yml", warnings::add);
+            assertEquals(java.util.List.of(), warnings);
+        } catch (ConfigException e) {
+            // Some modules need values the template leaves empty; the key check runs only on a valid file.
+        }
+    }
+
+    @Test
+    void reportsUnknownKeysWithTheClosestKnownOne() throws Exception {
+        String yaml = """
+                listener:
+                  prot: 19140
+                servers:
+                  lobby:
+                    address: "127.0.0.1:19133"
+                    restriced: true
+                try: [lobby]
+                forwarding:
+                  mode: none
+                somethng-else: 1
+                """;
+        java.util.List<String> warnings = new java.util.ArrayList<>();
+        BeaconConfig config = ConfigLoader.parse(new StringReader(yaml), "config.yml", warnings::add);
+
+        assertEquals(19132, config.listener().port(), "a misspelt key leaves the default in place");
+        assertTrue(warnings.contains("unknown setting 'listener.prot' is ignored, did you mean 'port'?"), warnings.toString());
+        assertTrue(warnings.contains("unknown setting 'servers.lobby.restriced' is ignored, did you mean 'restricted'?"),
+                warnings.toString());
+        assertTrue(warnings.stream().anyMatch(w -> w.startsWith("unknown setting 'somethng-else' is ignored")),
+                warnings.toString());
+        assertFalse(warnings.stream().anyMatch(w -> w.contains("'servers.lobby'")), "server names are free-form");
+    }
+
+    @Test
     void formatsMessages() {
         BeaconConfig.Messages messages = new BeaconConfig.Messages(java.util.Map.of(
                 "prefix", "[B] ", "kicked", "Kicked from {server}: {reason}"));

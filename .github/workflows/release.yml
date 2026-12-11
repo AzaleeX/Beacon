@@ -78,7 +78,8 @@ jobs:
           mkdir dist
           cp beacon-proxy/build/libs/Beacon.jar beacon-pnx/build/libs/Beacon-PNX.jar dist/
           cp "beacon-api/build/libs/beacon-api-${VERSION}.jar" dist/
-          (cd dist && sha256sum -- *.jar > SHA256SUMS)
+          cp scripts/start.sh scripts/start.bat dist/
+          (cd dist && sha256sum -- * > SHA256SUMS)
 
       - name: Check the jar reports the released version
         env:

@@ -208,16 +208,24 @@ receives its forwarding secret automatically. No secret copying, no editing of t
 
 ```bash
 beacon/
-└── Beacon.jar
+├── Beacon.jar
+├── start.sh       # Linux / macOS   (both scripts come with every release)
+└── start.bat      # Windows
 ```
 
 ```bash
 cd beacon
-java -jar Beacon.jar
+./start.sh          # or start.bat, or: java -jar Beacon.jar
 ```
 
-Beacon creates `config.yml` (with a **random `forwarding.secret`**), `plugins/` and `logs/`. Its
-console shows the listener, RakNet and NetherNet both.
+The scripts check that Java 25 is installed and say where to get it, and set the memory
+(`BEACON_MEMORY=2G ./start.sh` for more). `java -jar Beacon.jar --help` lists the options.
+
+On the first start an interactive **setup wizard** asks for the essentials and writes `config.yml`
+(run it again later with `--setup`). Beacon also creates a **random `forwarding.secret`**, `plugins/`
+and `logs/`. Its console shows the listener, RakNet and NetherNet both.
+
+> Prefer Docker? `docker compose up -d` from the repository, see [section 12](#12-production-deployment).
 
 > Pairing is on by default (`pairing.auto-accept-local: true`): a server on the **same machine** is
 > accepted automatically. For a server on another machine, see step 5.3.
@@ -1057,15 +1065,35 @@ not affected, and a player who left elsewhere meanwhile is not moved.
    them back to the right address; otherwise set `transfer.public-address`
    (e.g. `play.myserver.net:19132`). For NetherNet also review `advertise-addresses`.
    With `signaling-mode: nxs`, only UDP 19136 is needed for NetherNet; back up `nethernet/`.
-6. **Startup** on Linux with a service (systemd, Docker, screen…):
+6. **Startup** on Linux with a service (systemd, screen…): `./start.sh`, or
    ```bash
-   java -Xms256M -Xmx512M -jar Beacon.jar
+   java -Xms1G -Xmx1G -XX:+UseG1GC -jar Beacon.jar
    ```
    Beacon also runs without an interactive console (it does not stop when standard input closes).
    Clean shutdown: `end` in the console or the SIGTERM signal; players receive the `shutdown` message.
 7. **TLS signaling**: if possible, set `nethernet.tls.certificate`/`tls.key` (e.g. Let's Encrypt) so
    NetherNet signaling is served over HTTPS.
 8. **Logs**: `logs/latest.log`, with automatic rotation.
+
+### Docker
+
+The repository has a `Dockerfile` (it builds Beacon from source) and a `docker-compose.yml`:
+
+```bash
+docker compose up -d          # build and start in the background
+docker compose logs -f        # follow the log
+docker attach beacon          # the console; detach with Ctrl+P then Ctrl+Q
+```
+
+- Everything Beacon writes (`config.yml`, logs, plugins, `nethernet-identity.pem`) is in `./data`.
+  Edit `data/config.yml`, then type `breload` in the console (or `docker compose restart`).
+- Inside the container `127.0.0.1` is the container itself: give backend servers their real address
+  (a LAN IP, or the service name when the PNX servers are in the same compose file).
+- Beacon runs as the unprivileged `beacon` user; the entrypoint makes `./data` writable for it.
+- Memory: `JAVA_OPTS` in `docker-compose.yml` (`-Xms1G -Xmx1G` by default).
+- Without the compose file: `docker build -t beacon .` then
+  `docker run -it -v beacon-data:/data -p 19132:19132/udp -p 19132:19132/tcp -p 19136:19136/udp beacon`.
+  With `-it` the first start runs the setup wizard.
 
 ---
 
@@ -1153,9 +1181,11 @@ permissions (`setPermissionProvider` to hook LuckPerms or a database), scheduler
 | Symptom | Likely cause / fix |
 |---|---|
 | Beacon refuses to start, listing errors | Error in `config.yml`: each line names the offending key. |
+| `unknown setting '...' is ignored, did you mean '...'?` | A misspelt or misplaced key in `config.yml`: Beacon kept the default value. Fix the name, often the suggested one. |
+| `Java is not installed` / `needs Java 25` from `start.sh` / `start.bat` | Install Java 25 (Temurin), or set `JAVA` to its `java` executable. |
 | `Port 19132 ... already in use` | Another Beacon, a server, or Minecraft already uses this port: stop it or change `listener.port`. |
 | Beacon commands do not appear in suggestions | Check the player's permissions. If they are right, set the `org.pnx.beacon.proxy.session` logger to `debug`: Beacon explains there whether it could read the server's command list (it then forwards chat unchanged). |
-| `Server lobby is not answering` | PNX down, wrong port (the `pnx.yml` port wins over `--port`), or firewall. |
+| `Server lobby is not answering` | PNX down, wrong port (the `pnx.yml` port wins over `--port`), or firewall. In Docker, `127.0.0.1` is the container itself. |
 | "Could not verify your Xbox Live identity" | No Internet access on the Beacon machine, or Xbox services are down. For an offline-only test: `online-mode: false`. |
 | "Please join through the network address." when joining through Beacon | Secret differs between Beacon and Beacon-PNX, or clocks drift more than `max-age`. |
 | PNX: `InaccessibleObjectException` when loading plugins | Start PNX with `--add-opens java.base/java.lang=ALL-UNNAMED`. |

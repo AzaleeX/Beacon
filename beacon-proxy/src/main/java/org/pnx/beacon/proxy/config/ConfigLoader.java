@@ -6,6 +6,8 @@ import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
 import org.yaml.snakeyaml.error.YAMLException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -24,6 +26,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.function.Consumer;
 
 /**
  * Reads {@code config.yml}, writing the commented default on first start.
@@ -40,7 +46,12 @@ public final class ConfigLoader {
     private static final Map<String, String> DEFAULT_LEVELS = defaultLevels();
     private static final int DEFAULT_BEDROCK_PORT = 19132;
 
+    private static final Logger LOGGER = LoggerFactory.getLogger("Beacon");
+
     private final List<String> errors = new ArrayList<>();
+    /** Per section path: the keys the file has, and the keys Beacon asked for (read or iterated). */
+    private final Map<String, Set<String>> presentKeys = new TreeMap<>();
+    private final Map<String, Set<String>> requestedKeys = new TreeMap<>();
 
     private ConfigLoader() {
     }
@@ -65,6 +76,14 @@ public final class ConfigLoader {
     }
 
     public static BeaconConfig parse(Reader reader, String sourceName) throws ConfigException {
+        return parse(reader, sourceName, warning -> LOGGER.warn("{}: {}", sourceName, warning));
+    }
+
+    /**
+     * Parses a config, reporting keys Beacon does not know (usually typos, which would otherwise be ignored
+     * silently and leave the default in place) to {@code warnings}.
+     */
+    static BeaconConfig parse(Reader reader, String sourceName, Consumer<String> warnings) throws ConfigException {
         Map<String, Object> root;
         try {
             Object loaded = new Yaml(new SafeConstructor(new LoaderOptions())).load(reader);
@@ -78,7 +97,65 @@ public final class ConfigLoader {
             throw new ConfigException(sourceName + " has " + loader.errors.size() + " problem(s):\n  - "
                     + String.join("\n  - ", loader.errors));
         }
+        loader.unknownKeys().forEach(warnings);
         return config;
+    }
+
+    /** One message per key present in the file that nothing read, with the closest known key when there is one. */
+    private List<String> unknownKeys() {
+        List<String> unknown = new ArrayList<>();
+        presentKeys.forEach((path, present) -> {
+            Set<String> requested = requestedKeys.getOrDefault(path, Set.of());
+            for (String key : present) {
+                if (requested.contains(key)) {
+                    continue;
+                }
+                String full = path.isEmpty() ? key : path + "." + key;
+                String suggestion = closest(key, requested, present);
+                unknown.add("unknown setting '" + full + "' is ignored"
+                        + (suggestion == null ? "" : ", did you mean '" + suggestion + "'?"));
+            }
+        });
+        return unknown;
+    }
+
+    /** The requested key, absent from the file, nearest to {@code key}, or null when none is close. */
+    static String closest(String key, Set<String> candidates, Set<String> present) {
+        String best = null;
+        int bestDistance = Math.max(2, key.length() / 3) + 1;
+        for (String candidate : candidates) {
+            if (present.contains(candidate)) {
+                continue;
+            }
+            int distance = distance(key.toLowerCase(Locale.ROOT), candidate.toLowerCase(Locale.ROOT));
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                best = candidate;
+            }
+        }
+        return best;
+    }
+
+    /** Levenshtein distance, also counting "_" and "-" as the same character. */
+    private static int distance(String a, String b) {
+        a = a.replace('_', '-');
+        b = b.replace('_', '-');
+        int[] previous = new int[b.length() + 1];
+        int[] current = new int[b.length() + 1];
+        for (int j = 0; j <= b.length(); j++) {
+            previous[j] = j;
+        }
+        for (int i = 1; i <= a.length(); i++) {
+            current[0] = i;
+            for (int j = 1; j <= b.length(); j++) {
+                int cost = a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1;
+                current[j] = Math.min(Math.min(current[j - 1] + 1, previous[j] + 1), previous[j - 1] + cost);
+            }
+            int[] swap = previous;
+            previous = current;
+            current = swap;
+        }
+        return previous[b.length()];
     }
 
     private static Map<String, String> defaultLevels() {
@@ -133,6 +210,7 @@ public final class ConfigLoader {
     }
 
     private BeaconConfig read(Section root, Map<String, String> defaultMessages) {
+        root.string("config-version", ""); // Read by ConfigMigrator.
         Section listenerSection = root.section("listener");
         BeaconConfig.Listener listener = new BeaconConfig.Listener(
                 listenerSection.string("host", "0.0.0.0"),
@@ -450,9 +528,10 @@ public final class ConfigLoader {
 
         Section netherSection = root.section("nethernet");
         String tlsCertificate = netherSection.string("tls.certificate", "").trim();
+        String tlsKey = netherSection.string("tls.key", "").trim();
         BeaconConfig.Tls tls = new BeaconConfig.Tls(
                 tlsCertificate.isEmpty() ? null : tlsCertificate,
-                tlsCertificate.isEmpty() ? null : netherSection.string("tls.key", "").trim(),
+                tlsCertificate.isEmpty() ? null : tlsKey,
                 netherSection.string("tls.password", "").trim());
         String modeName = netherSection.string("signaling-mode", "builtin").trim().toLowerCase(Locale.ROOT);
         BeaconConfig.SignalingMode signalingMode = switch (modeName) {
@@ -499,7 +578,7 @@ public final class ConfigLoader {
                 signalingMode,
                 List.copyOf(netherSection.stringList("trusted-proxies", List.of())),
                 nxs);
-        if (!tlsCertificate.isEmpty() && netherSection.string("tls.key", "").trim().isEmpty()) {
+        if (!tlsCertificate.isEmpty() && tlsKey.isEmpty()) {
             error("nethernet.tls.key", "is required when nethernet.tls.certificate is set");
         }
         if (netherNet.enabled() && netherNet.webrtcPort() == listener.port()) {
@@ -627,18 +706,28 @@ public final class ConfigLoader {
         Section(String path, Map<String, Object> values) {
             this.path = path;
             this.values = values;
+            presentKeys.computeIfAbsent(path, p -> new TreeSet<>()).addAll(values.keySet());
+            requestedKeys.computeIfAbsent(path, p -> new TreeSet<>());
+        }
+
+        /** Reads a key, remembering it was asked for so it is not reported as unknown. */
+        private Object get(String key) {
+            requestedKeys.get(path).add(key);
+            return values.get(key);
         }
 
         private String child(String key) {
             return path.isEmpty() ? key : path + "." + key;
         }
 
+        /** Every key, for free-form sections (servers, messages...): all of them count as known. */
         List<String> keys() {
+            requestedKeys.get(path).addAll(values.keySet());
             return List.copyOf(values.keySet());
         }
 
         Section section(String key) {
-            Object value = values.get(key);
+            Object value = get(key);
             if (value != null && !(value instanceof Map)) {
                 error(child(key), "must be a section");
                 return new Section(child(key), Map.of());
@@ -647,11 +736,11 @@ public final class ConfigLoader {
         }
 
         boolean isSection(String key) {
-            return values.get(key) instanceof Map;
+            return get(key) instanceof Map;
         }
 
         String string(String key, String def) {
-            Object value = values.get(key);
+            Object value = get(key);
             if (value == null) {
                 return def;
             }
@@ -663,7 +752,7 @@ public final class ConfigLoader {
         }
 
         boolean bool(String key, boolean def) {
-            Object value = values.get(key);
+            Object value = get(key);
             if (value == null) {
                 return def;
             }
@@ -675,7 +764,7 @@ public final class ConfigLoader {
         }
 
         int integer(String key, int def, int min, int max) {
-            Object value = values.get(key);
+            Object value = get(key);
             if (value == null) {
                 return def;
             }
@@ -692,7 +781,7 @@ public final class ConfigLoader {
         }
 
         double decimal(String key, double def, double min, double max) {
-            Object value = values.get(key);
+            Object value = get(key);
             if (value == null) {
                 return def;
             }
@@ -709,7 +798,7 @@ public final class ConfigLoader {
         }
 
         List<String> stringList(String key, List<String> def) {
-            Object value = values.get(key);
+            Object value = get(key);
             if (value == null) {
                 return def;
             }

@@ -63,7 +63,8 @@ jobs:
           mkdir dist
           cp beacon-proxy/build/libs/Beacon.jar beacon-pnx/build/libs/Beacon-PNX.jar dist/
           cp "beacon-api/build/libs/beacon-api-${VERSION}.jar" dist/
-          (cd dist && sha256sum -- *.jar > SHA256SUMS)
+          cp scripts/start.sh scripts/start.bat dist/
+          (cd dist && sha256sum -- * > SHA256SUMS)
           java -jar dist/Beacon.jar --version --json > version.json
           python3 .github/scripts/release.py notes "$VERSION" --info version.json --dist dist \
             --previous "$PREVIOUS" --nightly "$GITHUB_SHA" > notes.md

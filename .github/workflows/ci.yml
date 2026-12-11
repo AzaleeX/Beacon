@@ -62,3 +62,38 @@ jobs:
             beacon-proxy/build/libs/Beacon.jar
             beacon-pnx/build/libs/Beacon-PNX.jar
           retention-days: 14
+
+  docker:
+    name: Docker image and start scripts
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Lint start.sh
+        run: shellcheck scripts/start.sh scripts/docker-entrypoint.sh
+
+      - name: Build the image
+        run: docker build -t beacon:ci .
+
+      - name: Start Beacon in the image
+        run: |
+          docker run --rm beacon:ci --version
+          # A host folder owned by the runner user, as with the compose file: the entrypoint must fix it.
+          mkdir ci-data
+          docker run -d --name beacon -v "$PWD/ci-data:/data" beacon:ci
+          for _ in $(seq 1 60); do
+            if docker logs beacon 2>&1 | grep -q "Beacon is listening"; then
+              docker logs beacon 2>&1 | tail -n 20
+              test -s ci-data/config.yml
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs beacon
+          echo "Beacon did not start within 60 seconds"
+          exit 1
+
+      - name: Stop Beacon
+        if: always()
+        run: docker rm -f beacon || true
