@@ -89,6 +89,7 @@ class EventManagerImplTest {
         long start = System.nanoTime();
         assertSame(event, events.fire(event).get(5, TimeUnit.SECONDS));
         assertTrue(System.nanoTime() - start < TimeUnit.SECONDS.toNanos(3));
+        assertTrue(event.isCancelled(), "an unanswered cancellable event must be refused, not let through");
         never.countDown();
     }
 }

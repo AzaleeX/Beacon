@@ -1242,7 +1242,7 @@ permissions (`setPermissionProvider` to hook LuckPerms or a database), scheduler
 | "Could not verify your Xbox Live identity" | No Internet access on the Beacon machine, or Xbox services are down. For an offline-only test: `online-mode: false`. |
 | "Please join through the network address." when joining through Beacon | Secret differs between Beacon and Beacon-PNX, or clocks drift more than `max-age`. |
 | `Network thread ... has been stuck for ... ms` | Code blocked a network thread (often a plugin doing I/O or waiting in an event): the stack logged with it names it. Move that work off the event or into the scheduler. |
-| `... took more than 10000 ms in ... of ...; Beacon went on without waiting for it` | A plugin's event handler never returned; Beacon carried on without it. Fix the plugin named. |
+| `... took more than 10000 ms in ... of ...; Beacon went on without waiting for it` | A plugin's event handler never returned; Beacon carried on without it, refusing a cancellable event (the login, the switch, the chat message or the command). Fix the plugin named. |
 | PNX: `InaccessibleObjectException` when loading plugins | Start PNX with `--add-opens java.base/java.lang=ALL-UNNAMED`. |
 | "Your game is out of date" / "does not support this version" | The game version is not supported by Beacon or by your PNX. Game and PNX must be compatible. |
 | The game on the same PC cannot find `127.0.0.1` | Use the `CheckNetIsolation` command of section 6.5. |

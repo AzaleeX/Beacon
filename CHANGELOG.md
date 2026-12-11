@@ -101,7 +101,8 @@ server software, serving RakNet and NetherNet (WebRTC) players from one address.
   of hashed sets, registries are only checksummed when the packet is one, the entity-id scan of fast
   switching reads each packet once whatever the number of ids, and the chat filter is one pattern.
 - An event handler that never returns no longer holds what waits for it (chat, commands, logins, server
-  switches): after 10 s Beacon goes on with the event as it is and names the handler. A handler slower
+  switches): after 10 s Beacon goes on without it and names the handler. A cancellable event (login,
+  server pre-connect, chat, command) is then refused, never let through unchecked. A handler slower
   than 500 ms is reported.
 - Logins are verified a bounded number at a time, so a login flood cannot take the CPU from the players
   already in; peer-caused log lines (bad packets, rejected logins) are limited to 20 a minute each, with

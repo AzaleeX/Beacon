@@ -122,7 +122,8 @@ public final class EventManagerImpl implements EventManager {
             return event;
         }, executor);
         // A handler that never returns (a plugin waiting on the network) must not freeze the player or the
-        // server switch waiting for the event: past the timeout the caller goes on with the event as it is.
+        // server switch waiting for the event: past the timeout the caller goes on, with a cancellable
+        // event cancelled.
         CompletableFuture<E> result = new CompletableFuture<>();
         done.whenComplete((value, error) -> {
             if (error != null) {
@@ -132,12 +133,22 @@ public final class EventManagerImpl implements EventManager {
             }
         });
         CompletableFuture.delayedExecutor(timeoutMillis, java.util.concurrent.TimeUnit.MILLISECONDS).execute(() -> {
-            if (!result.isDone() && result.complete(event)) {
+            if (result.isDone()) {
+                return;
+            }
+            // Fail closed: a cancellable event may be a plugin's check (a ban, a whitelist on login, a
+            // filter on chat) that never answered. Going on with it would let through what it might refuse.
+            boolean refused = event instanceof Cancellable cancellable && !cancellable.isCancelled();
+            if (refused) {
+                ((Cancellable) event).setCancelled(true);
+            }
+            if (result.complete(event)) {
                 Handler late = running.get();
-                LOGGER.warn("{} took more than {} ms in {} of {}; Beacon went on without waiting for it",
+                LOGGER.warn("{} took more than {} ms in {} of {}; Beacon went on without waiting for it{}",
                         event.getClass().getSimpleName(), timeoutMillis,
                         late == null ? "a handler" : late.description(),
-                        late == null || late.plugin() == null ? "Beacon" : late.plugin().getDescription().id());
+                        late == null || late.plugin() == null ? "Beacon" : late.plugin().getDescription().id(),
+                        refused ? " and refused it" : "");
             }
         });
         return result;
