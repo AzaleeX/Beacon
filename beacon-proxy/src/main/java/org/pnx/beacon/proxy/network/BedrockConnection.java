@@ -14,6 +14,7 @@ import org.cloudburstmc.netty.channel.raknet.config.RakChannelOption;
 import org.cloudburstmc.netty.handler.codec.raknet.common.RakSessionCodec;
 import org.cloudburstmc.protocol.bedrock.codec.BedrockCodec;
 import org.cloudburstmc.protocol.bedrock.codec.BedrockCodecHelper;
+import org.cloudburstmc.protocol.bedrock.data.EncodingSettings;
 import org.cloudburstmc.protocol.bedrock.data.PacketCompressionAlgorithm;
 import org.cloudburstmc.protocol.bedrock.netty.BedrockPacketWrapper;
 import org.cloudburstmc.protocol.bedrock.netty.codec.compression.CompressionCodec;
@@ -124,6 +125,9 @@ public final class BedrockConnection extends ChannelInboundHandlerAdapter {
         channel.pipeline().get(BedrockPacketCodec.class).setCodec(inbound);
         this.codec = full;
         this.helper = full.createHelper();
+        // Only writes go through this helper, and what is written is the proxy's own or a server's: a
+        // server's command list or registry may be longer than the limits meant for untrusted input.
+        this.helper.setEncodingSettings(EncodingSettings.UNLIMITED);
     }
 
     public void setCompression(PacketCompressionAlgorithm algorithm) {

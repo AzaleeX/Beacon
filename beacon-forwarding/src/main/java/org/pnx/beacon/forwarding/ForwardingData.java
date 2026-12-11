@@ -14,9 +14,10 @@ import java.util.UUID;
  * @param minecraftId PlayFab id from the Minecraft auth token, empty when unknown
  * @param online      whether the proxy verified the identity against Xbox Live
  * @param issuedAt    epoch milliseconds at which the proxy signed this data
+ * @param switching   the player comes from another server of the network rather than joining it
  */
 public record ForwardingData(String name, String xuid, UUID uuid, String address, int port,
-                             String minecraftId, boolean online, long issuedAt) {
+                             String minecraftId, boolean online, long issuedAt, boolean switching) {
 
     public ForwardingData {
         Objects.requireNonNull(name, "name");
@@ -27,5 +28,11 @@ public record ForwardingData(String name, String xuid, UUID uuid, String address
         if (port < 0 || port > 65535) {
             throw new IllegalArgumentException("port out of range: " + port);
         }
+    }
+
+    /** A player joining the network (not switching servers). */
+    public ForwardingData(String name, String xuid, UUID uuid, String address, int port,
+                          String minecraftId, boolean online, long issuedAt) {
+        this(name, xuid, uuid, address, port, minecraftId, online, issuedAt, false);
     }
 }

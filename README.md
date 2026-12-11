@@ -195,7 +195,10 @@ To build without running tests: `gradlew.bat build -x test`.
   creates a **draft** GitHub release: compatibility table read from the jar, changes grouped by
   section, upgrade notes, downloads with sizes and SHA-256, compare link. Review it, then publish.
 - **Nightly** (`nightly.yml`, every push to `dev`): refreshes a single `nightly` pre-release with
-  the [Unreleased] notes and the commits since the last release.
+  the [Unreleased] notes and the commits since the last release. The release is edited in place and
+  its `nightly` tag moved to the new commit: neither is deleted, so its link and download counts stay.
+  To leave the tag where it is, set the repository variable `NIGHTLY_MOVE_TAG` to `false`, or untick
+  *Move the nightly tag* when running the workflow by hand: only the files and notes are refreshed.
 
 ---
 
@@ -604,6 +607,7 @@ messages and permissions. **Restart required** for: `listener`, `nethernet`, `ne
 | `max-age` | `30` | Validity (seconds) of a signed login. Keep clocks synced (NTP). |
 | `override-player-address` | `true` | `Player#getAddress` returns the player's real IP (IP bans, logs, plugins). Side effect: `Player#getPing` returns `-1`. |
 | `kick-message` | | Message for players that try to connect directly. |
+| `hide-switch-messages` | `true` | No "joined/left the game" when a player only switches servers inside the network. |
 | `link.enabled` | `true` | Direct connection with Beacon (health, messages, data, commands). |
 | `link.address` | `127.0.0.1:19300` | Address of Beacon's `link` port. |
 | `link.server-name` | `""` | Name of this server in Beacon; empty = found from the port. |

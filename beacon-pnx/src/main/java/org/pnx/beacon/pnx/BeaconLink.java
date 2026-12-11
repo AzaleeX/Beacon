@@ -39,6 +39,8 @@ public final class BeaconLink {
     private static final int OUTBOX_LIMIT = 10_000;
     private static final long HEALTH_SECONDS = 2;
     private static final String FREEZE_CHANNEL = "beacon:freeze";
+    /** The proxy moves this player to another server: their quit is a switch, not a leave. */
+    private static final String SWITCH_CHANNEL = "beacon:switch";
     private static final long MAX_RETRY_SECONDS = 30;
 
     private final BeaconPnxPlugin plugin;
@@ -284,6 +286,18 @@ public final class BeaconLink {
                 String from = string(json, "from");
                 if (FREEZE_CHANNEL.equals(channel) && payload != null) {
                     freeze(payload);
+                } else if (SWITCH_CHANNEL.equals(channel) && payload != null) {
+                    try {
+                        // Noted right away, not on the main thread: the quit may be processed before it.
+                        String notice = payload.trim();
+                        if (notice.startsWith("-")) {
+                            plugin.unmarkSwitching(java.util.UUID.fromString(notice.substring(1)));
+                        } else {
+                            plugin.markSwitching(java.util.UUID.fromString(notice));
+                        }
+                    } catch (IllegalArgumentException e) {
+                        plugin.getLogger().warning("Ignored a malformed switch notice: " + payload);
+                    }
                 } else if (channel != null && payload != null) {
                     onMainThread(() -> Server.getInstance().getPluginManager()
                             .callEvent(new BeaconMessageEvent(from == null ? "proxy" : from, channel, payload)));

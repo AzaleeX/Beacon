@@ -50,6 +50,10 @@ public final class ForwardingCodec {
         fields.put("mid", data.minecraftId());
         fields.put("online", Boolean.toString(data.online()));
         fields.put("iat", Long.toString(data.issuedAt()));
+        if (data.switching()) {
+            // Optional: older backends ignore fields they do not know.
+            fields.put("sw", "1");
+        }
 
         StringBuilder query = new StringBuilder();
         for (Map.Entry<String, String> field : fields.entrySet()) {
@@ -112,7 +116,8 @@ public final class ForwardingCodec {
                     Integer.parseInt(required(fields, "port")),
                     required(fields, "mid"),
                     Boolean.parseBoolean(required(fields, "online")),
-                    Long.parseLong(required(fields, "iat")));
+                    Long.parseLong(required(fields, "iat")),
+                    "1".equals(fields.get("sw")));
             long age = nowMillis - data.issuedAt();
             if (age > maxAge.toMillis() || age < -FUTURE_SKEW_MILLIS) {
                 throw new ForwardingException("forwarding data expired (check that clocks are in sync)");

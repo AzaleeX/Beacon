@@ -23,6 +23,20 @@ class ForwardingCodecTest {
     }
 
     @Test
+    void switchingRoundTripsAndOnlyAppearsWhenSet() throws Exception {
+        ForwardingData switching = new ForwardingData(DATA.name(), DATA.xuid(), DATA.uuid(), DATA.address(),
+                DATA.port(), DATA.minecraftId(), DATA.online(), DATA.issuedAt(), true);
+        String token = ForwardingCodec.encode(switching, SECRET);
+        assertEquals(switching, ForwardingCodec.decode(token, SECRET, Duration.ofSeconds(30), NOW + 1000));
+        // A join token stays exactly what older backends know.
+        String payload = new String(java.util.Base64.getUrlDecoder().decode(
+                ForwardingCodec.encode(DATA, SECRET).split("\\.")[1]), java.nio.charset.StandardCharsets.UTF_8);
+        assertEquals(false, payload.contains("sw="));
+        assertEquals(false, ForwardingCodec.decode(ForwardingCodec.encode(DATA, SECRET), SECRET,
+                Duration.ofSeconds(30), NOW + 1000).switching());
+    }
+
+    @Test
     void rejectsWrongSecret() {
         String token = ForwardingCodec.encode(DATA, SECRET);
         assertThrows(ForwardingException.class, () ->

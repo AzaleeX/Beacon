@@ -35,6 +35,12 @@ public final class LoginForger {
 
     public LoginPacket forge(Identity identity, int protocolVersion, InetSocketAddress playerAddress,
                              BeaconConfig.Forwarding forwarding) {
+        return forge(identity, protocolVersion, playerAddress, forwarding, false);
+    }
+
+    /** @param switching the player comes from another server of the network: the backend may stay quiet about it */
+    public LoginPacket forge(Identity identity, int protocolVersion, InetSocketAddress playerAddress,
+                             BeaconConfig.Forwarding forwarding, boolean switching) {
         long now = System.currentTimeMillis();
 
         Map<String, Object> extraData = new LinkedHashMap<>();
@@ -58,7 +64,7 @@ public final class LoginForger {
         switch (forwarding.mode()) {
             case BEACON -> {
                 ForwardingData data = new ForwardingData(identity.name(), identity.xuid(), identity.uuid(), ip,
-                        playerAddress.getPort(), identity.minecraftId(), identity.authenticated(), now);
+                        playerAddress.getPort(), identity.minecraftId(), identity.authenticated(), now, switching);
                 clientClaims.put(ForwardingCodec.CLAIM, ForwardingCodec.encode(data, forwarding.secretBytes()));
                 if (forwarding.waterdogClaims()) {
                     putWaterdogClaims(clientClaims, ip, identity);

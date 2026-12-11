@@ -2,6 +2,7 @@ name: Nightly
 
 # Every push to dev refreshes one rolling pre-release, "nightly", instead of piling up a release per
 # push. Its notes are the [Unreleased] section of CHANGELOG.md and the commits since the last tag.
+# The release is edited in place and its tag moved (or kept, from a manual run): neither is deleted.
 
 on:
   push:
@@ -12,6 +13,11 @@ on:
       - '.idea/**'
       - 'assets/**'
   workflow_dispatch:
+    inputs:
+      move-tag:
+        description: Move the nightly tag to this commit (off keeps the tag where it is and only refreshes the files and notes)
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -19,6 +25,10 @@ permissions:
 concurrency:
   group: nightly
   cancel-in-progress: true
+
+env:
+  # The rolling pre-release and its tag. It is updated in place, never deleted and recreated.
+  NIGHTLY_TAG: nightly
 
 jobs:
   nightly:
@@ -69,12 +79,43 @@ jobs:
           python3 .github/scripts/release.py notes "$VERSION" --info version.json --dist dist \
             --previous "$PREVIOUS" --nightly "$GITHUB_SHA" > notes.md
 
-      - name: Replace the nightly pre-release
+      - name: Update the nightly pre-release in place
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ env.NIGHTLY_TAG }}
+          # Manual run: the checkbox. Push: the repository variable NIGHTLY_MOVE_TAG (false keeps the tag).
+          MOVE_TAG: ${{ github.event_name == 'workflow_dispatch' && (inputs.move-tag && 'true' || 'false') || (vars.NIGHTLY_MOVE_TAG == 'false' && 'false' || 'true') }}
         run: |
-          gh release delete nightly --cleanup-tag --yes 2>/dev/null || true
-          gh release create nightly dist/* --prerelease --latest=false --target "$GITHUB_SHA" \
-            --title "Beacon nightly · $VERSION" --notes-file notes.md
+          # The release and its tag are never deleted: the release keeps its id, URL and download counts,
+          # and nothing watching the tag sees it vanish and come back.
+          if gh api "repos/$GH_REPO/git/ref/tags/$TAG" > /dev/null 2>&1; then
+            if [[ "$MOVE_TAG" == "true" ]]; then
+              # Moves the tag to this commit (a force update of the ref, no delete).
+              gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=true > /dev/null
+              echo "Moved $TAG to $GITHUB_SHA"
+            else
+              echo "Left $TAG where it is ($(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq .object.sha))"
+            fi
+          else
+            gh api -X POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" > /dev/null
+            echo "Created $TAG at $GITHUB_SHA"
+          fi
+
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release edit "$TAG" --prerelease --latest=false \
+              --title "Beacon nightly · $VERSION" --notes-file notes.md
+            gh release upload "$TAG" dist/* --clobber
+            # Drops the files of older builds whose names changed (the API jar carries the version).
+            keep="$(cd dist && ls -1)"
+            gh release view "$TAG" --json assets --jq '.assets[].name' | while read -r asset; do
+              if ! grep -qxF -- "$asset" <<< "$keep"; then
+                gh release delete-asset "$TAG" "$asset" --yes
+                echo "Removed old asset $asset"
+              fi
+            done
+          else
+            gh release create "$TAG" dist/* --prerelease --latest=false --verify-tag \
+              --title "Beacon nightly · $VERSION" --notes-file notes.md
+          fi

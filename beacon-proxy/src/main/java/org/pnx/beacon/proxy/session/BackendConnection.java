@@ -335,7 +335,36 @@ public final class BackendConnection implements PacketHandler {
         if (message == null || message.isBlank()) {
             return disconnect.getReason() == null ? "Disconnected" : disconnect.getReason().name();
         }
-        return message;
+        return readable(message);
+    }
+
+    /**
+     * Servers often kick with a client translation key ({@code disconnectionScreen.notAllowed}): the
+     * client translates it on its disconnect screen, but the reason is also shown in chat and in logs,
+     * where it would stay a raw key.
+     */
+    static String readable(String message) {
+        String key = message.trim();
+        if (key.startsWith("%")) {
+            key = key.substring(1);
+        }
+        if (!key.startsWith("disconnectionScreen.") || key.contains(" ")) {
+            return message;
+        }
+        String name = key.substring("disconnectionScreen.".length());
+        return switch (name) {
+            case "notAllowed" -> "you are not whitelisted on this server";
+            case "serverFull" -> "the server is full";
+            case "outdatedClient" -> "your game is too old for this server";
+            case "outdatedServer" -> "this server does not support your game version yet";
+            case "loggedinOtherLocation" -> "you logged in from another location";
+            case "timeout" -> "the connection timed out";
+            case "noReason", "kicked" -> "you were kicked";
+            case "invalidSkin" -> "your skin is not allowed";
+            case "invalidName" -> "your name is not allowed";
+            case "notAuthenticated" -> "you must be signed in to Xbox Live";
+            default -> name.replaceAll("([a-z])([A-Z])", "$1 $2").toLowerCase(java.util.Locale.ROOT);
+        };
     }
 
     private static String describe(PlayStatus status) {

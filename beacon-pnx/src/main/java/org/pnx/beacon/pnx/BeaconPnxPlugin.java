@@ -14,6 +14,7 @@ import org.powernukkitx.event.player.PlayerChatEvent;
 import org.powernukkitx.event.player.PlayerCommandPreprocessEvent;
 import org.powernukkitx.event.player.PlayerDropItemEvent;
 import org.powernukkitx.event.player.PlayerInteractEvent;
+import org.powernukkitx.event.player.PlayerJoinEvent;
 import org.powernukkitx.event.player.PlayerLoginEvent;
 import org.powernukkitx.event.player.PlayerMoveEvent;
 import org.powernukkitx.event.player.PlayerQuitEvent;
@@ -45,6 +46,8 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class BeaconPnxPlugin extends PluginBase implements Listener {
 
     private static final String PLACEHOLDER_SECRET = "paste-the-secret-from-beacon-config-yml";
+    /** How long after the proxy announced a switch the player's quit still counts as one. */
+    private static final long SWITCH_NOTICE_MILLIS = 30_000;
     private static volatile BeaconPnxPlugin instance;
 
     /** Set once the proxy refused a pairing request, so the plugin stops asking on every reconnect. */
@@ -53,6 +56,9 @@ public final class BeaconPnxPlugin extends PluginBase implements Listener {
     private final Map<UUID, ForwardingData> forwarded = new ConcurrentHashMap<>();
     /** Players the proxy froze until they pass two-factor authentication. */
     private final Set<UUID> frozen = ConcurrentHashMap.newKeySet();
+    /** Players the proxy is moving to another server, with when it said so. */
+    private final Map<UUID, Long> switchingAway = new ConcurrentHashMap<>();
+    private boolean hideSwitchMessages;
     private final ProxyAuthProvider authProvider = new ProxyAuthProvider() {
         @Override
         public boolean isUnsignedLoginAllowed() {
@@ -110,6 +116,7 @@ public final class BeaconPnxPlugin extends PluginBase implements Listener {
         Config config = getConfig();
         String secretValue = config.getString("secret", "").trim();
         requireForwarding = config.getBoolean("require-forwarding", true);
+        hideSwitchMessages = config.getBoolean("hide-switch-messages", true);
         maxAge = Duration.ofSeconds(Math.max(5, config.getInt("max-age", 30)));
         kickMessage = config.getString("kick-message", "Please join through the network address.");
 
@@ -239,10 +246,50 @@ public final class BeaconPnxPlugin extends PluginBase implements Listener {
         return data;
     }
 
+    /** Called by the link: the proxy moves this player to another server of the network. */
+    void markSwitching(UUID player) {
+        long now = System.currentTimeMillis();
+        switchingAway.values().removeIf(at -> now - at > SWITCH_NOTICE_MILLIS);
+        switchingAway.put(player, now);
+    }
+
+    /** Called by the link: the switch was refused, the player stays. */
+    void unmarkSwitching(UUID player) {
+        switchingAway.remove(player);
+    }
+
+    /** "joined the game" means nothing when the player only came from another server of the network. */
+    @EventHandler(priority = EventPriority.HIGH)
+    public void onJoin(PlayerJoinEvent event) {
+        ForwardingData data = forwarded.get(event.getPlayer().getUniqueId());
+        if (hideSwitchMessages && data != null && data.switching()) {
+            event.setJoinMessage("");
+        }
+    }
+
+    /** Nor does "left the game" when the player only goes to another server of the network. */
+    @EventHandler(priority = EventPriority.HIGH)
+    public void onSwitchQuit(PlayerQuitEvent event) {
+        Long at = switchingAway.remove(networkId(event.getPlayer()));
+        if (hideSwitchMessages && at != null && System.currentTimeMillis() - at <= SWITCH_NOTICE_MILLIS) {
+            event.setQuitMessage("");
+        }
+    }
+
     @EventHandler(priority = EventPriority.MONITOR)
     public void onQuit(PlayerQuitEvent event) {
+        UUID id = networkId(event.getPlayer());
         forwarded.remove(event.getPlayer().getUniqueId());
-        frozen.remove(event.getPlayer().getUniqueId());
+        frozen.remove(id);
+    }
+
+    /**
+     * The id Beacon knows {@code player} by: the one in its forwarding data. The server may give the
+     * player another one (offline mode, its own login), and Beacon's link messages name the network's.
+     */
+    UUID networkId(Player player) {
+        ForwardingData data = forwarded.get(player.getUniqueId());
+        return data == null ? player.getUniqueId() : data.uuid();
     }
 
     void setFrozen(UUID player, boolean freeze) {
@@ -256,12 +303,12 @@ public final class BeaconPnxPlugin extends PluginBase implements Listener {
     /** Whether the proxy froze this player (two-factor authentication pending). */
     public static boolean isFrozen(Player player) {
         BeaconPnxPlugin plugin = instance;
-        return plugin != null && plugin.frozen.contains(player.getUniqueId());
+        return plugin != null && plugin.frozen.contains(plugin.networkId(player));
     }
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     public void onMove(PlayerMoveEvent event) {
-        if (frozen.contains(event.getPlayer().getUniqueId())) {
+        if (frozen.contains(networkId(event.getPlayer()))) {
             var from = event.getFrom();
             var to = event.getTo();
             // Looking around is fine; walking away is not.
@@ -309,7 +356,7 @@ public final class BeaconPnxPlugin extends PluginBase implements Listener {
     }
 
     private void cancelIfFrozen(Player player, org.powernukkitx.event.Event event) {
-        if (frozen.contains(player.getUniqueId())) {
+        if (frozen.contains(networkId(player))) {
             event.setCancelled(true);
         }
     }

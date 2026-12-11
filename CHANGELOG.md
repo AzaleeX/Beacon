@@ -54,9 +54,21 @@ server software, serving RakNet and NetherNet (WebRTC) players from one address.
 - Support for PowerNukkitX 3.0.8 and Bedrock 1.26.70 (protocol 2259).
 - Packet trace: `<Logger name="beacon.packets" level="TRACE"/>` in `log4j2.xml` logs every packet in and
   out, one line each, to see what a client or a server really sent.
+- Beacon-PNX `hide-switch-messages` (on by default): no more "joined the game" / "left the game" when
+  a player only moves between servers of the network (`/server`, `/hub`, fallback, return after a
+  crash). Joining and leaving the network are still announced. Signed forwarding carries an optional
+  `sw` field for it, which older Beacon-PNX versions ignore.
+- Nightly CI: the `nightly` pre-release is updated in place (notes edited, assets replaced) instead of
+  being deleted and recreated. The `nightly` tag moves to the new commit unless the
+  `NIGHTLY_MOVE_TAG` repository variable is `false` or the manual run's `move-tag` box is unticked.
 
 ### Fixed
 
+- Beacon-PNX: the 2FA freeze never froze anyone on servers that give players their own UUID (offline
+  mode): link messages name the network UUID, now resolved from the forwarding data.
+- A switch refused with a translation key (`disconnectionScreen.notAllowed`) now gives a readable
+  reason in chat and logs ("you are not whitelisted on this server").
+- Server data relayed to players (commands, item lists) is no longer cut by the decoder's list limits.
 - Fast switch: a server that refuses the player before taking them over (full, whitelist, ban, down) no
   longer sends them away through a reconnect, which could drop them off the network; they stay where they
   are and see why.

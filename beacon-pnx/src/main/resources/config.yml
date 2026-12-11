@@ -22,6 +22,10 @@ override-player-address: true
 
 kick-message: "§cPlease join through the network address."
 
+# Hide "joined the game" and "left the game" when a player only switches between servers of the
+# network (/server, /hub, fallbacks). Joining and leaving the network are still announced.
+hide-switch-messages: true
+
 link:
   # Connects to Beacon's link (the "link" section of Beacon's config.yml): live health (TPS, memory),
   # instant crash detection, messages between plugins, shared data and remote console commands.

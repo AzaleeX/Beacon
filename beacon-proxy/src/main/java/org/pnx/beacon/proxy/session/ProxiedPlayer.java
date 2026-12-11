@@ -131,6 +131,11 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
     /** The once-per-connection registries the client already has, so a switch does not send them twice. */
     private final SessionRegistries registries;
     private final RelayDefinitions definitions = new RelayDefinitions();
+    /** The player came through a transfer ticket: they switched servers, they did not join the network. */
+    private boolean switchedIn;
+    /** Link channel telling a server that a player leaving it is only switching servers. */
+    public static final String SWITCH_CHANNEL = "beacon:switch";
+    private static final long SWITCH_NOTICE_LEAD_MILLIS = 250;
     /** Registries already reported as differing between servers, to warn once each. */
     private final Set<Integer> reportedRegistries = new java.util.HashSet<>();
     /**
@@ -178,6 +183,7 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
         client.setHandler(this);
         BeaconConfig config = proxy.config();
         if (ticket != null) {
+            switchedIn = true;
             pendingNotice = ticket.notice();
             List<BackendServerImpl> order = new ArrayList<>();
             proxy.servers().get(ticket.server()).ifPresent(order::add);
@@ -293,7 +299,7 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
     private BackendConnection openBackend(BackendServerImpl server) {
         BeaconConfig config = proxy.config();
         backend = BackendConnection.open(server, codecs,
-                proxy.forger().forge(identity, codecs.protocolVersion(), address, config.forwarding()),
+                proxy.forger().forge(identity, codecs.protocolVersion(), address, config.forwarding(), switchedIn),
                 proxy.forger().keyPair().getPrivate(), netherIdentityFor(server), loop, proxy.transport(),
                 config.network().connectTimeoutMillis(), this);
         return backend;
@@ -373,6 +379,8 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
             LOGGER.info("{} reconnects to {}: dead players cannot be fast switched", getName(), target.getName());
         } else if (tracker != null && tracker.clientRuntimeId >= 0 && fastTransfer == null && backend != null && backend.isReady()) {
             LOGGER.info("{} is switching to {} (fast)", getName(), target.getName());
+            // Told now, well before the old connection closes: a notice sent with the close loses the race.
+            tellSwitchingAway(currentServer);
             fastTransfer = new FastTransfer(target, notice);
             return;
         }
@@ -393,10 +401,17 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
         LOGGER.debug("{} is sent to {}:{} (joined through {})", getName(), reconnect.getHostString(),
                 reconnect.getPort(), identity.serverAddress());
         client.sendImmediately(transfer);
+        boolean told = tellSwitchingAway(currentServer);
 
         if (backend != null) {
-            backend.close("Switching servers");
+            BackendConnection old = backend;
             backend = null;
+            if (told) {
+                // Lets the switch notice reach the server before it sees the player go.
+                loop.schedule(() -> old.close("Switching servers"), SWITCH_NOTICE_LEAD_MILLIS, TimeUnit.MILLISECONDS);
+            } else {
+                old.close("Switching servers");
+            }
         }
         leaveCurrentServer();
         LOGGER.info("{} is switching to {}", getName(), target.getName());
@@ -480,6 +495,21 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
     private String joinHost() {
         InetSocketAddress join = parseHostPort(identity.serverAddress(), 0);
         return join == null ? "" : join.getHostString().toLowerCase(Locale.ROOT);
+    }
+
+    /**
+     * Tells {@code server}, over the Beacon link, that the player about to leave it is only switching
+     * servers, so it can keep quiet about it (Beacon-PNX: {@code hide-switch-messages}).
+     */
+    private boolean tellSwitchingAway(BackendServerImpl server) {
+        return server != null && proxy.getMessenger().send(server, SWITCH_CHANNEL, identity.uuid().toString());
+    }
+
+    /** Takes the switch notice back: the switch was refused and the player stays on {@code server}. */
+    private void tellStaying(BackendServerImpl server) {
+        if (server != null) {
+            proxy.getMessenger().send(server, SWITCH_CHANNEL, "-" + identity.uuid());
+        }
     }
 
     private void leaveCurrentServer() {
@@ -647,7 +677,7 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
         try {
             buffer.skipBytes(wrapper.getHeaderLength());
             BedrockCodec codec = codecs.full();
-            return (AvailableCommandsPacket) codec.tryDecode(codec.createHelper(), buffer, wrapper.getPacketId(),
+            return (AvailableCommandsPacket) codec.tryDecode(definitions.serverHelper(codec), buffer, wrapper.getPacketId(),
                     PacketRecipient.CLIENT);
         } catch (Exception e) {
             LOGGER.debug("Cannot read the command list from {}; proxy commands are not suggested to {}",
@@ -970,7 +1000,7 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
             this.notice = notice;
             BeaconConfig config = proxy.config();
             this.connection = BackendConnection.open(target, codecs,
-                    proxy.forger().forge(identity, codecs.protocolVersion(), address, config.forwarding()),
+                    proxy.forger().forge(identity, codecs.protocolVersion(), address, config.forwarding(), true),
                     proxy.forger().keyPair().getPrivate(), netherIdentityFor(target), loop, proxy.transport(),
                     config.network().connectTimeoutMillis(), ProxiedPlayer.this);
             this.timeout = loop.schedule(() -> fail("timed out"), config.transfer().fastTimeoutSeconds(), TimeUnit.SECONDS);
@@ -1350,6 +1380,7 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
             timeout.cancel(false);
             releaseHeld();
             connection.close("Switch refused");
+            tellStaying(currentServer);
             LOGGER.info("{} could not switch to {} ({}); staying on {}", getName(), target.getName(), reason,
                     currentServer == null ? "the current server" : currentServer.getName());
             if (connected) {
