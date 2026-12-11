@@ -182,7 +182,9 @@ public final class ClientLoginHandler implements PacketHandler {
             Identity identity = proxy.authenticator().authenticate(login, config.onlineMode());
             java.security.PublicKey chainKey = Crypto.parsePublicKey(identity.identityPublicKey());
             Encryption encryption = null;
-            if (config.encryption()) {
+            // NetherNet is already encrypted by DTLS: its clients send everything after the login in the
+            // clear and would never answer a ServerToClientHandshake.
+            if (config.encryption() && client.isRakNet()) {
                 KeyPair keyPair = Crypto.generateKeyPair();
                 byte[] salt = Crypto.randomSalt();
                 SecretKey key = Crypto.deriveKey(keyPair.getPrivate(), chainKey, salt);

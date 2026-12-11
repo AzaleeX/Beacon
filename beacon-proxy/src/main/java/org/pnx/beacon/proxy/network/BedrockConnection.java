@@ -80,6 +80,14 @@ public final class BedrockConnection extends ChannelInboundHandlerAdapter {
         return !inactive && channel.isActive();
     }
 
+    /**
+     * Whether this connection runs over RakNet. Over NetherNet DTLS already encrypts everything and the
+     * client never takes part in the Bedrock encryption handshake.
+     */
+    public boolean isRakNet() {
+        return channel instanceof RakChannel;
+    }
+
     public boolean isClosing() {
         return closing || inactive;
     }

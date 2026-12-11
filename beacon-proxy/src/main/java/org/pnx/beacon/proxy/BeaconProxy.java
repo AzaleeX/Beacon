@@ -22,6 +22,7 @@ import org.pnx.beacon.api.scheduler.Scheduler;
 import org.pnx.beacon.api.server.BackendServer;
 import org.pnx.beacon.api.server.ServerInfo;
 import org.pnx.beacon.api.server.ServerStatus;
+import org.pnx.beacon.api.server.ServerTransport;
 import org.pnx.beacon.proxy.account.AccountManager;
 import org.pnx.beacon.proxy.api.ApiServer;
 import org.pnx.beacon.proxy.auth.Identity;
@@ -472,9 +473,33 @@ public final class BeaconProxy implements ProxyServer {
                     } else if (status.state() == ServerStatus.State.OFFLINE) {
                         LOGGER.warn("Server {} is not answering ({})", server.getName(), server.getInfo().address());
                     }
+                    if (status.state() == ServerStatus.State.OFFLINE) {
+                        suggestTransport(server, timeout);
+                    }
                 }
             });
         }
+    }
+
+    /**
+     * A server that does not answer on its transport may be listening on the other one: recent
+     * PowerNukkitX builds only speak NetherNet, for example. Asks once, and says which setting to change.
+     */
+    private void suggestTransport(BackendServerImpl server, Duration timeout) {
+        ServerInfo info = server.getInfo();
+        ServerTransport other = info.transport() == ServerTransport.RAKNET ? ServerTransport.NETHERNET : ServerTransport.RAKNET;
+        if (other == ServerTransport.NETHERNET && !config.netherNet().enabled()) {
+            // Without NetherNet there is no way to reach such a server; the advice would not help.
+            return;
+        }
+        pinger.ping(new ServerInfo(info.name(), info.address(), info.restricted(), other), timeout).thenAccept(status -> {
+            if (status.state() == ServerStatus.State.ONLINE && server.getStatus().state() != ServerStatus.State.ONLINE
+                    && server.getInfo().transport() == info.transport()) {
+                LOGGER.warn("Server {} answers over {} but not over {}: set servers.{}.transport to {} in "
+                                + "config.yml (and reload)", server.getName(), other.configName(),
+                        info.transport().configName(), server.getName(), other.configName());
+            }
+        });
     }
 
     /**

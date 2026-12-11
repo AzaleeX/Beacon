@@ -26,7 +26,7 @@ import java.util.function.Function;
  * <p>
  * On RakNet every batch is sent as one framed payload whose first byte is the Minecraft frame id 0xFE;
  * the codec here strips it and puts it back on the way out. NetherNet delivers the batch as the data
- * channel payload itself, so there is nothing to add or strip.
+ * channel payload itself, so {@link NetherNetBatchCodec} only wraps and unwraps it.
  * <p>
  * NetherNet batching, compression and packet framing follow the same rules as RakNet protocol 11.
  */
@@ -90,8 +90,11 @@ public final class BedrockChannelSetup extends ChannelInitializer<Channel> {
                 .addLast(BedrockBatchDecoder.NAME, BATCH_DECODER)
                 .addLast(BedrockBatchEncoder.NAME, new BedrockBatchEncoder())
                 .addLast(BedrockPacketCodec.NAME, packetCodec);
+        // Both put the transport's message into the BedrockBatchWrapper the compression codec takes.
         if (raknet) {
             pipeline.addBefore(CompressionCodec.NAME, FrameIdCodec.NAME, FRAME_CODEC);
+        } else {
+            pipeline.addBefore(CompressionCodec.NAME, NetherNetBatchCodec.NAME, NetherNetBatchCodec.INSTANCE);
         }
 
         if (extraHandler != null) {

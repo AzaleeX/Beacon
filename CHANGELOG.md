@@ -70,6 +70,12 @@ server software, serving RakNet and NetherNet (WebRTC) players from one address.
   they are read.
 - Beacon-PNX: messages to Beacon are queued and written by the link's thread; a stalled proxy can no
   longer freeze the PowerNukkitX main thread.
+- Players could not join over NetherNet (Minecraft 1.26.70 GDK: "InitialConnection" error): the
+  NetherNet pipeline handed raw data channel messages to a codec that only takes batches, so the
+  first packet was misread and the connection dropped in silence. Beacon also asked NetherNet clients
+  for the Bedrock encryption handshake, which they never do (DTLS already encrypts the link).
+- A server that does not answer on its configured transport but does on the other one (recent
+  PowerNukkitX builds only speak NetherNet) is reported with the `transport` setting to change.
 - NetherNet joins that fail (untrusted identity token, refused offer, ICE or DTLS failure) are now logged;
   they were only visible at debug level, so a player who could not connect left no trace.
 - Pairing refuses a server that announces Beacon's own port, which registered Beacon as its own backend.
