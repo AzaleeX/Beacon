@@ -1,0 +1,79 @@
+name: Nightly
+
+# Every push to dev refreshes one rolling pre-release, "nightly", instead of piling up a release per
+# push. Its notes are the [Unreleased] section of CHANGELOG.md and the commits since the last tag.
+
+on:
+  push:
+    branches:
+      - dev
+    paths-ignore:
+      - '**.md'
+      - '.idea/**'
+      - 'assets/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nightly
+  cancel-in-progress: true
+
+jobs:
+  nightly:
+    name: Build and refresh the nightly pre-release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout dev
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Java 25
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+
+      - name: Work out the nightly version
+        id: version
+        run: |
+          base="$(python3 .github/scripts/release.py version)"
+          previous="$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)"
+          if [[ -n "$previous" ]]; then
+            count="$(git rev-list --count "$previous..HEAD")"
+          else
+            count="$(git rev-list --count HEAD)"
+          fi
+          suffix="dev.${count}+${GITHUB_SHA::7}"
+          echo "suffix=$suffix" >> "$GITHUB_OUTPUT"
+          echo "version=$base-$suffix" >> "$GITHUB_OUTPUT"
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
+
+      - name: Compile, test and build
+        run: ./gradlew build "-PversionSuffix=${{ steps.version.outputs.suffix }}" --no-daemon --stacktrace
+
+      - name: Collect the files and write the notes
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          PREVIOUS: ${{ steps.version.outputs.previous }}
+        run: |
+          mkdir dist
+          cp beacon-proxy/build/libs/Beacon.jar beacon-pnx/build/libs/Beacon-PNX.jar dist/
+          cp "beacon-api/build/libs/beacon-api-${VERSION}.jar" dist/
+          (cd dist && sha256sum -- *.jar > SHA256SUMS)
+          java -jar dist/Beacon.jar --version --json > version.json
+          python3 .github/scripts/release.py notes "$VERSION" --info version.json --dist dist \
+            --previous "$PREVIOUS" --nightly "$GITHUB_SHA" > notes.md
+
+      - name: Replace the nightly pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          gh release delete nightly --cleanup-tag --yes 2>/dev/null || true
+          gh release create nightly dist/* --prerelease --latest=false --target "$GITHUB_SHA" \
+            --title "Beacon nightly · $VERSION" --notes-file notes.md

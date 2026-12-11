@@ -3,11 +3,19 @@ plugins {
     alias(libs.plugins.shadow) apply false
 }
 
-val beaconVersion = providers.gradleProperty("beaconVersion").orElse("1.0.0-SNAPSHOT")
+// The version lives in gradle.properties. A release build (-Prelease) uses it as is; a CI build may add
+// a pre-release suffix (-PversionSuffix=dev.12+abc1234); anything else is a SNAPSHOT of it.
+val baseVersion = providers.gradleProperty("beaconVersion").get()
+val versionSuffix = providers.gradleProperty("versionSuffix").orNull
+val beaconVersion = when {
+    providers.gradleProperty("release").isPresent -> baseVersion
+    !versionSuffix.isNullOrBlank() -> "$baseVersion-$versionSuffix"
+    else -> "$baseVersion-SNAPSHOT"
+}
 
 allprojects {
     group = "org.pnx.beacon"
-    version = beaconVersion.get()
+    version = beaconVersion
 }
 
 subprojects {

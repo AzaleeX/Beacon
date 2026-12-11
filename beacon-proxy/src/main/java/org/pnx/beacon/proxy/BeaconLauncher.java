@@ -19,6 +19,12 @@ public final class BeaconLauncher {
     }
 
     public static void main(String[] args) {
+        if (args.length > 0 && (args[0].equalsIgnoreCase("--version") || args[0].equalsIgnoreCase("-v"))) {
+            VersionInfo info = VersionInfo.current();
+            boolean json = args.length > 1 && args[1].equalsIgnoreCase("--json");
+            System.out.println(json ? info.json() : info.text());
+            return;
+        }
         // Leak detection costs CPU on every buffer; enable it always with -Dio.netty.leakDetection.level.
         if (System.getProperty("io.netty.leakDetection.level") == null) {
             System.setProperty("io.netty.leakDetection.level", "disabled");

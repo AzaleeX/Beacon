@@ -98,6 +98,7 @@ tasks.shadowJar {
             "Main-Class" to "org.pnx.beacon.proxy.BeaconLauncher",
             "Implementation-Title" to "Beacon",
             "Implementation-Version" to project.version,
+            "Built-For-PowerNukkitX" to libs.versions.powernukkitx.get().removeSuffix("-SNAPSHOT"),
             "Multi-Release" to "true",
             "Enable-Native-Access" to "ALL-UNNAMED",
         )

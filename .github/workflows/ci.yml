@@ -23,6 +23,12 @@ jobs:
       - name: Validate Gradle wrapper
         uses: gradle/actions/wrapper-validation@v4
 
+      - name: Test the release tooling and read the version
+        run: |
+          python3 -m unittest discover -s .github/scripts
+          echo "Version in gradle.properties: $(python3 .github/scripts/release.py version)"
+          python3 .github/scripts/release.py next patch > /dev/null
+
       - name: Set up Java 25
         uses: actions/setup-java@v6
         with:
@@ -38,6 +44,7 @@ jobs:
           test -s beacon-proxy/build/libs/Beacon.jar
           test -s beacon-pnx/build/libs/Beacon-PNX.jar
           unzip -l beacon-proxy/build/libs/Beacon.jar config.yml > /dev/null
+          java -jar beacon-proxy/build/libs/Beacon.jar --version
 
       - name: Upload test reports
         if: failure()

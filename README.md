@@ -152,24 +152,50 @@ The command builds everything and runs the automated tests. Outputs:
 
 To build without running tests: `gradlew.bat build -x test`.
 
-### Continuous integration and releases
+### Versions, changelog and releases
 
-GitHub Actions (`.github/workflows/`) does the rest:
+**Versioning.** Beacon follows [Semantic Versioning](https://semver.org): `MAJOR.MINOR.PATCH`, with
+`-alpha.N`, `-beta.N` or `-rc.N` for pre-releases. The version lives in one place,
+`beaconVersion` in `gradle.properties`:
 
-- **CI** (`ci.yml`, every push and pull request): validates the Gradle wrapper, compiles with
-  warnings, runs every test, builds the jars, uploads the test reports on failure and the jars as
-  workflow artifacts.
-- **Release** (`release.yml`): pushing a tag `vX.Y.Z` (or running the workflow by hand with a tag)
-  verifies and builds that commit with the tag's version, then creates a **draft** GitHub release with
-  `Beacon.jar`, `Beacon-PNX.jar`, the API jar and their `SHA256SUMS`. The notes are pre-written from
-  `.github/RELEASE_TEMPLATE.md` (versions, install, upgrade notes) followed by the changes since the
-  previous tag. Review the draft, then publish it.
-- **Dev builds**: every push to `dev` publishes a `dev-N` pre-release with the same assets.
+| Build | Version | Example |
+|---|---|---|
+| Local (`gradlew build`) | `<version>-SNAPSHOT` | `1.1.0-SNAPSHOT` |
+| Nightly (every push to `dev`) | `<version>-dev.<commits since tag>+<commit>` | `1.1.0-dev.14+a1b2c3d` |
+| Release (`-Prelease`, tag `v<version>`) | `<version>` | `1.1.0` |
 
-```bash
-git tag v1.1.0
-git push origin v1.1.0
-```
+`java -jar Beacon.jar --version` prints the version and what the build supports.
+
+**Changelog.** Every change goes under `## [Unreleased]` in [`CHANGELOG.md`](CHANGELOG.md)
+([Keep a Changelog](https://keepachangelog.com) format), in `Added`, `Changed`, `Deprecated`, `Removed`,
+`Fixed`, `Security`, or `Upgrade notes` for what operators must do by hand.
+
+**Cutting a release**, either way:
+
+- On GitHub: **Actions → Prepare release → Run workflow**, pick `patch` / `minor` / `major` (or
+  `release` to finalize a pre-release) and optionally a pre-release label. It moves [Unreleased] to the
+  new version's entry, updates `gradle.properties`, builds and tests, commits and tags as you, and
+  drafts the release.
+- Locally:
+
+  ```bash
+  python .github/scripts/release.py next minor        # shows the version it will be
+  python .github/scripts/release.py prepare minor     # edits CHANGELOG.md and gradle.properties
+  git commit -am "chore(release): v1.1.0"
+  git tag -a v1.1.0 -m "Beacon 1.1.0"
+  git push --follow-tags
+  ```
+
+**What the workflows do** (`.github/workflows/`):
+
+- **CI** (`ci.yml`, every push and pull request): Gradle wrapper validation, the release tooling's own
+  tests, compile, every test, the jars as workflow artifacts (test reports when something fails).
+- **Release** (`release.yml`, on a `v*` tag): refuses a tag that disagrees with `gradle.properties`
+  or has no dated CHANGELOG entry, builds and tests, checks the jar reports the right version, then
+  creates a **draft** GitHub release: compatibility table read from the jar, changes grouped by
+  section, upgrade notes, downloads with sizes and SHA-256, compare link. Review it, then publish.
+- **Nightly** (`nightly.yml`, every push to `dev`): refreshes a single `nightly` pre-release with
+  the [Unreleased] notes and the commits since the last release.
 
 ---
 

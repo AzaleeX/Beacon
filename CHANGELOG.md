@@ -1,0 +1,52 @@
+# Changelog
+
+All notable changes to Beacon are documented here.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and Beacon uses
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html):
+
+- **MAJOR** — a change that needs action when upgrading: config keys renamed or removed, plugin API
+  breaks, a Beacon-PNX that must be updated at the same time.
+- **MINOR** — new features, new Bedrock versions, new config sections (added automatically).
+- **PATCH** — fixes only, drop-in replacement.
+
+Write every change under **[Unreleased]** as it is merged, in the section that fits:
+`Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, `Security`, and `Upgrade notes` for anything an
+operator must do by hand. A paragraph right under a version heading becomes the release summary.
+`python .github/scripts/release.py prepare <major|minor|patch>` turns [Unreleased] into the release entry.
+
+## [Unreleased]
+
+First public release of Beacon: a Bedrock proxy built for PowerNukkitX, compatible with other Bedrock
+server software, serving RakNet and NetherNet (WebRTC) players from one address.
+
+### Added
+
+- Proxy core: one public address for several servers, `/server`, `/hub`, fallback servers, automatic
+  return after a crash or restart, forced hosts and server groups balanced by player count or latency.
+- Signed forwarding of identity, XUID, UUID and real address, verified by the Beacon-PNX companion
+  plugin; WaterdogPE-compatible claims for plugins that read them.
+- Beacon-PNX: server pairing that hands each PowerNukkitX server its forwarding secret, and the
+  Beacon Link channel (live health, crash detection, plugin messages, shared data, remote commands).
+- NetherNet (WebRTC) transport next to RakNet on the listener port, with operator identity, TLS
+  signaling and NAT traversal options.
+- NetherNet signaling modes `builtin`, `nxs` and `hybrid`: registration with an NXS external signaling
+  provider, which finds players and hands their connections to Beacon.
+- Backend servers reachable over NetherNet (`servers.<name>.transport: nethernet`) for Bedrock
+  Dedicated Server 1.26.60+.
+- `nethernet.trusted-proxies` for reverse proxies in front of NetherNet signaling.
+- Storage of accounts and bans in SQLite or MySQL, per-group MOTD, maintenance mode, firewall with
+  IP/CIDR bans, countries and reputation, anti-bot, queues, two-factor accounts and whitelist.
+- Multi-proxy cluster, auto-scaling of backend servers and fast server transfers (experimental).
+- REST, WebSocket and Prometheus API; customizable console; Java plugin API (`beacon-api`).
+- Interactive first-run setup wizard (`java -jar Beacon.jar --wizard`).
+- `java -jar Beacon.jar --version` (and `--version --json`) prints the build's version and what it
+  is compatible with.
+- Support for PowerNukkitX 3.0.8 and Bedrock 1.26.70 (protocol 2259).
+
+### Fixed
+
+- NetherNet media now binds `nethernet.webrtc-port`; it used ephemeral UDP ports before, which no port
+  forward covers.
+
+[Unreleased]: https://github.com/PowerNukkitX/Beacon/commits/dev
