@@ -1112,7 +1112,9 @@ class EndToEndTest {
                   enabled: false
                   timeout: 1500
                 """.formatted(proxyPort, lobbyPort, gamesPort, tryList, SECRET, proxyPort)
-                + (extra.contains("link:") ? "" : "link:\n  enabled: false\n") + extra, StandardCharsets.UTF_8);
+                + (extra.contains("link:") ? "" : "link:\n  enabled: false\n")
+                // NetherNet would take TCP 19132, which a Beacon running on this machine may hold.
+                + (extra.contains("nethernet:") ? "" : "nethernet:\n  enabled: false\n") + extra, StandardCharsets.UTF_8);
     }
 
     private static int freeUdpPort() throws Exception {

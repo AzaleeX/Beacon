@@ -70,6 +70,11 @@ server software, serving RakNet and NetherNet (WebRTC) players from one address.
   they are read.
 - Beacon-PNX: messages to Beacon are queued and written by the link's thread; a stalled proxy can no
   longer freeze the PowerNukkitX main thread.
+- NetherNet joins that fail (untrusted identity token, refused offer, ICE or DTLS failure) are now logged;
+  they were only visible at debug level, so a player who could not connect left no trace.
+- Pairing refuses a server that announces Beacon's own port, which registered Beacon as its own backend.
+- A paired server that comes back on another port has its address updated (and saved) instead of
+  keeping the old one.
 - NetherNet media now binds `nethernet.webrtc-port`; it used ephemeral UDP ports before, which no port
   forward covers.
 

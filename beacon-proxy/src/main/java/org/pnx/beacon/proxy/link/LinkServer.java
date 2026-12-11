@@ -276,6 +276,7 @@ public final class LinkServer implements Messenger {
                 return;
             }
             server = match.get();
+            pairing.relocate(this, server, port);
             server.setSoftware(string(hello, "software"));
             Session previous = sessions.put(key(server.getName()), this);
             if (previous != null && previous != this) {

@@ -24,6 +24,12 @@
     <Loggers>
         <Logger name="io.netty" level="WARN"/>
         <Logger name="org.cloudburstmc" level="WARN"/>
+        <!-- NetherNet reports refused and failed joins at debug level only: without them a player who cannot
+             connect leaves no trace. Only those lines pass, not the server list's pings or the ICE details. -->
+        <Logger name="org.cloudburstmc.netty.channel.nethernet" level="DEBUG">
+            <RegexFilter regex="(?s).*(Refused|Declined|Refusing|Closing connection \S+ due to|CONNECT_ERROR|[Ff]ailed|timed out|handler error).*"
+                         onMatch="ACCEPT" onMismatch="DENY"/>
+        </Logger>
         <Logger name="org.jose4j" level="WARN"/>
         <Logger name="Output" level="INFO" additivity="false">
             <AppenderRef ref="OutputConsole"/>

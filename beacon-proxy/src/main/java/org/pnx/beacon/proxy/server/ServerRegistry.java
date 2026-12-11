@@ -78,6 +78,16 @@ public final class ServerRegistry {
         paired.add(name.toLowerCase(Locale.ROOT));
     }
 
+    /** Whether the server was registered by pairing rather than by config.yml. */
+    public boolean isPaired(String name) {
+        return paired.contains(name.toLowerCase(Locale.ROOT));
+    }
+
+    /** Changes where a registered server is, keeping its players and status. */
+    public synchronized void move(BackendServerImpl server, ServerInfo info) {
+        server.updateInfo(info);
+    }
+
     public synchronized boolean unregister(String name) {
         String key = name.toLowerCase(Locale.ROOT);
         dynamic.remove(key);

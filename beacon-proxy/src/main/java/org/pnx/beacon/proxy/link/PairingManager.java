@@ -7,11 +7,13 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.pnx.beacon.api.server.ServerInfo;
 import org.pnx.beacon.proxy.BeaconProxy;
+import org.pnx.beacon.proxy.config.BeaconConfig;
 import org.pnx.beacon.proxy.server.BackendServerImpl;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -145,6 +147,14 @@ public final class PairingManager {
         }
         boolean local = origin.getAddress().isLoopbackAddress();
         String address = local ? "127.0.0.1" : origin.getAddress().getHostAddress();
+        if (pointsAtProxy(origin.getAddress(), port, proxy.config())) {
+            // Registering it would send players from Beacon to Beacon.
+            LOGGER.warn("Refused to pair the server at {}:{}: Beacon itself listens on port {}. Give the server "
+                    + "another port (server port in pnx.yml) and restart it", address, port, port);
+            session.refuse("this server uses port " + port + ", which Beacon listens on; give it another port "
+                    + "and restart it");
+            return;
+        }
         if (local && proxy.config().pairing().autoAcceptLocal()) {
             quietAccept(newRequest("local", name, port, software, address, session));
             return;
@@ -276,6 +286,50 @@ public final class PairingManager {
         proxy.servers().markPaired(name);
         stored.put(name.toLowerCase(Locale.ROOT), new StoredServer(name, request.address() + ":" + request.port()));
         return name;
+    }
+
+    /**
+     * A paired server said hello from another port than the one it was paired with (its port changed, for
+     * example after a clash with Beacon's own): its address follows, so players reach it where it is now.
+     */
+    public void relocate(LinkServer.Session session, BackendServerImpl server, int port) {
+        InetSocketAddress origin = session.remoteAddress();
+        if (!proxy.servers().isPaired(server.getName()) || origin == null || origin.getAddress() == null
+                || port < 1 || port > 65535 || server.getInfo().address().getPort() == port) {
+            return;
+        }
+        if (pointsAtProxy(origin.getAddress(), port, proxy.config())) {
+            LOGGER.warn("Server {} now says it listens on port {}, which is Beacon's own port: give it another port",
+                    server.getName(), port);
+            return;
+        }
+        String host = origin.getAddress().isLoopbackAddress() ? "127.0.0.1" : origin.getAddress().getHostAddress();
+        ServerInfo previous = server.getInfo();
+        proxy.servers().move(server, new ServerInfo(previous.name(), InetSocketAddress.createUnresolved(host, port),
+                previous.restricted(), previous.transport()));
+        stored.put(server.getName().toLowerCase(Locale.ROOT), new StoredServer(server.getName(), host + ":" + port));
+        persist();
+        LOGGER.info("Paired server {} moved from {} to {}:{}", server.getName(), previous.address(), host, port);
+    }
+
+    /**
+     * Whether {@code address:port} is this proxy: a local address (loopback, wildcard or one of this
+     * machine's interfaces) on Beacon's listener or NetherNet port.
+     */
+    static boolean pointsAtProxy(InetAddress address, int port, BeaconConfig config) {
+        boolean proxyPort = port == config.listener().port()
+                || (config.netherNet().enabled() && port == config.netherNet().port());
+        if (!proxyPort || address == null) {
+            return false;
+        }
+        if (address.isLoopbackAddress() || address.isAnyLocalAddress()) {
+            return true;
+        }
+        try {
+            return java.net.NetworkInterface.getByInetAddress(address) != null;
+        } catch (java.net.SocketException e) {
+            return false;
+        }
     }
 
     private void persist() {
