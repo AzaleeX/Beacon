@@ -57,6 +57,8 @@ public final class ClusterManager {
     private static final Duration STATE_EVERY = Duration.ofSeconds(2);
     private static final long NODE_TIMEOUT_MILLIS = 10_000;
     private static final int MAX_LINE = 1024 * 1024;
+    /** Messages waiting for a slow peer, at most; past it the link is reset rather than using memory. */
+    private static final int OUTBOX_LIMIT = 10_000;
 
     /** A player connected to another proxy. */
     public record RemotePlayer(String name, UUID uuid, String xuid, String server, String proxy) {
@@ -365,9 +367,14 @@ public final class ClusterManager {
         }
     }
 
-    /** Our connection to one peer, reopened whenever it drops. */
+    /**
+     * Our connection to one peer, reopened whenever it drops. Messages go through a queue written by the
+     * peer's own thread: callers (player loops, logins, commands) never wait on a slow or stuck peer.
+     */
     private final class Peer {
         private final String address;
+        private final java.util.concurrent.BlockingQueue<String> outbox =
+                new java.util.concurrent.LinkedBlockingQueue<>(OUTBOX_LIMIT);
         private volatile Socket socket;
         private volatile Writer writer;
 
@@ -383,9 +390,13 @@ public final class ClusterManager {
             long retry = 1;
             while (running) {
                 int colon = address.lastIndexOf(':');
+                Thread sender = null;
                 try (Socket connection = new Socket()) {
                     connection.connect(new InetSocketAddress(address.substring(0, colon),
                             Integer.parseInt(address.substring(colon + 1))), 5_000);
+                    connection.setKeepAlive(true);
+                    // The handshake must answer in time; after it the peer stays silent, so no read timeout.
+                    connection.setSoTimeout((int) NODE_TIMEOUT_MILLIS);
                     socket = connection;
                     BufferedReader reader = new BufferedReader(new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8));
                     Writer out = new OutputStreamWriter(connection.getOutputStream(), StandardCharsets.UTF_8);
@@ -403,11 +414,14 @@ public final class ClusterManager {
                                 reply == null ? "connection closed" : string(reply, "message"));
                         throw new IOException("refused");
                     }
+                    connection.setSoTimeout(0);
+                    outbox.clear(); // Nothing stale from a previous link.
                     writer = out;
+                    sender = Thread.ofVirtual().name("beacon-cluster-out").start(() -> sendLoop(out));
                     retry = 1;
                     LOGGER.info("Connected to proxy {} at {}", string(reply, "name"), address);
                     // The peer never writes after the welcome: reading only notices when it goes away.
-                    while (running && reader.readLine() != null) {
+                    while (running && reader.read() != -1) {
                         // Nothing to do with it.
                     }
                 } catch (IOException | RuntimeException e) {
@@ -417,6 +431,9 @@ public final class ClusterManager {
                 } finally {
                     writer = null;
                     socket = null;
+                    if (sender != null) {
+                        sender.interrupt();
+                    }
                 }
                 try {
                     TimeUnit.SECONDS.sleep(retry);
@@ -427,17 +444,26 @@ public final class ClusterManager {
             }
         }
 
+        /** Queues a message; dropped while the peer is not connected, as the state is resent every tick. */
         void send(String line) {
-            Writer out = writer;
-            if (out == null) {
+            if (writer == null) {
                 return;
             }
-            synchronized (this) {
-                try {
-                    writeLine(out, line);
-                } catch (IOException e) {
-                    close();
+            if (!outbox.offer(line)) {
+                LOGGER.warn("Proxy at {} does not keep up ({} messages waiting); reconnecting to it", address, OUTBOX_LIMIT);
+                close();
+            }
+        }
+
+        private void sendLoop(Writer out) {
+            try {
+                while (!Thread.currentThread().isInterrupted()) {
+                    writeLine(out, outbox.take());
                 }
+            } catch (InterruptedException e) {
+                // The link closed.
+            } catch (IOException e) {
+                close();
             }
         }
 
@@ -465,12 +491,9 @@ public final class ClusterManager {
     }
 
     private JsonObject read(BufferedReader reader) throws IOException {
-        String line = reader.readLine();
+        String line = readLine(reader, MAX_LINE);
         if (line == null) {
             return null;
-        }
-        if (line.length() > MAX_LINE) {
-            throw new IOException("message too long");
         }
         try {
             JsonElement parsed = JsonParser.parseString(line);
@@ -478,6 +501,26 @@ public final class ClusterManager {
         } catch (JsonParseException e) {
             throw new IOException("malformed message");
         }
+    }
+
+    /**
+     * One line, refused past {@code max} characters while it is read: an unauthenticated connection cannot
+     * make the proxy buffer an endless line. Null at the end of the stream.
+     */
+    static String readLine(java.io.Reader reader, int max) throws IOException {
+        StringBuilder line = new StringBuilder();
+        int c;
+        while ((c = reader.read()) != -1) {
+            if (c == '\n') {
+                int end = line.length();
+                return end > 0 && line.charAt(end - 1) == '\r' ? line.substring(0, end - 1) : line.toString();
+            }
+            if (line.length() >= max) {
+                throw new IOException("message too long");
+            }
+            line.append((char) c);
+        }
+        return line.isEmpty() ? null : line.toString();
     }
 
     private static void writeLine(Writer writer, String line) throws IOException {

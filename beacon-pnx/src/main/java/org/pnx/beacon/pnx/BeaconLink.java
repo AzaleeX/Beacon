@@ -35,6 +35,8 @@ import java.util.concurrent.TimeUnit;
  */
 public final class BeaconLink {
 
+    /** Messages waiting for Beacon, at most; past it the link is reset instead of growing. */
+    private static final int OUTBOX_LIMIT = 10_000;
     private static final long HEALTH_SECONDS = 2;
     private static final String FREEZE_CHANNEL = "beacon:freeze";
     private static final long MAX_RETRY_SECONDS = 30;
@@ -48,6 +50,12 @@ public final class BeaconLink {
     private volatile boolean running = true;
     private volatile Socket socket;
     private volatile Writer writer;
+    /**
+     * Messages on their way to Beacon, written by the link's own thread: a plugin calling this API on the
+     * main thread never waits on the network, even when Beacon stops reading.
+     */
+    private final java.util.concurrent.BlockingQueue<String> outbox =
+            new java.util.concurrent.LinkedBlockingQueue<>(OUTBOX_LIMIT);
     private volatile String linkedAs;
     /** The forwarding secret; filled in by the pair flow when this server starts without one. */
     private volatile byte[] secret;
@@ -72,6 +80,16 @@ public final class BeaconLink {
     void stop() {
         running = false;
         health.shutdownNow();
+        // Messages plugins sent while disabling still leave, if Beacon reads them within half a second.
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(500);
+        while (writer != null && !outbox.isEmpty() && System.nanoTime() < deadline) {
+            try {
+                Thread.sleep(10);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
         closeSocket();
         if (thread != null) {
             thread.interrupt();
@@ -138,13 +156,18 @@ public final class BeaconLink {
     private void run() {
         long retry = 1;
         while (running) {
+            Thread sender = null;
             try (Socket connection = new Socket()) {
                 // Resolved on every attempt: the proxy's address may change while this server runs.
                 connection.connect(new InetSocketAddress(address.getHostString(), address.getPort()), 5_000);
                 connection.setTcpNoDelay(true);
+                connection.setKeepAlive(true);
                 socket = connection;
                 BufferedReader reader = new BufferedReader(new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8));
-                writer = new OutputStreamWriter(connection.getOutputStream(), StandardCharsets.UTF_8);
+                Writer out = new OutputStreamWriter(connection.getOutputStream(), StandardCharsets.UTF_8);
+                outbox.clear(); // Nothing stale from a previous link.
+                writer = out;
+                sender = Thread.ofVirtual().name("beacon-link-out").start(() -> sendLoop(out));
                 String line;
                 while (running && (line = reader.readLine()) != null) {
                     if (handle(line)) {
@@ -163,6 +186,9 @@ public final class BeaconLink {
                 linkedAs = null;
                 writer = null;
                 socket = null;
+                if (sender != null) {
+                    sender.interrupt();
+                }
             }
             if (!running) {
                 return;
@@ -338,21 +364,34 @@ public final class BeaconLink {
         } catch (RuntimeException e) {
             plugin.getLogger().warning("Cannot report the server's health", e);
         }
-    }    private boolean write(JsonObject message) {
-        Writer out = writer;
-        if (out == null) {
+    }    /** Queues a message for Beacon; false when the link is down (or Beacon fell too far behind). */
+    private boolean write(JsonObject message) {
+        if (writer == null) {
             return false;
         }
-        synchronized (this) {
-            try {
-                out.write(gson.toJson(message));
+        if (!outbox.offer(gson.toJson(message))) {
+            plugin.getLogger().warning("Beacon does not keep up with the link (" + OUTBOX_LIMIT
+                    + " messages waiting); reconnecting");
+            closeSocket();
+            return false;
+        }
+        return true;
+    }
+
+    private void sendLoop(Writer out) {
+        try {
+            while (!Thread.currentThread().isInterrupted()) {
+                out.write(outbox.take());
                 out.write('\n');
-                out.flush();
-                return true;
-            } catch (IOException e) {
-                closeSocket();
-                return false;
+                // Several queued messages leave in one write.
+                if (outbox.isEmpty()) {
+                    out.flush();
+                }
             }
+        } catch (InterruptedException e) {
+            // The link closed.
+        } catch (IOException e) {
+            closeSocket();
         }
     }
 

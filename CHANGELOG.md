@@ -65,6 +65,11 @@ server software, serving RakNet and NetherNet (WebRTC) players from one address.
 - A server transferring a player to a host name no longer resolves it on the network thread.
 - A failing step while stopping (database, NetherNet, plugin) no longer stops the rest of the shutdown or
   leaves the process hanging; plugins get `ProxyShutdownEvent` while the database and the API still work.
+- Cluster: messages to other proxies are queued and written by each link's own thread; a stuck peer can
+  no longer freeze a player's network thread. Lines from unauthenticated connections are capped while
+  they are read.
+- Beacon-PNX: messages to Beacon are queued and written by the link's thread; a stalled proxy can no
+  longer freeze the PowerNukkitX main thread.
 - NetherNet media now binds `nethernet.webrtc-port`; it used ephemeral UDP ports before, which no port
   forward covers.
 
