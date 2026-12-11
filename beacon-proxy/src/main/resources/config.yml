@@ -115,6 +115,9 @@ security:
   max-connections-per-ip: 5
   # Login attempts allowed per IP address per minute. 0 disables the limit.
   logins-per-minute: 20
+  # Connections still logging in, all addresses together; past it new ones are refused until some
+  # finish. Protects against floods from many addresses. 0 disables the limit.
+  max-pending-logins: 200
 
 scaling:
   # Auto scaling: Beacon starts PowerNukkitX servers for a group when it gets busy and stops the ones

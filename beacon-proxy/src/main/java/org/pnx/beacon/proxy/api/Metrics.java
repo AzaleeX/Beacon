@@ -21,6 +21,7 @@ final class Metrics {
         gauge(out, "beacon_chat_messages_total", "Chat messages players sent through the proxy", proxy.chat().chatMessages());
         gauge(out, "beacon_chat_refused_total", "Chat messages refused (mute, spam, length)", proxy.chat().chatRefused());
         gauge(out, "beacon_commands_refused_total", "Commands dropped by the rate limit or a mute", proxy.chat().commandsRefused());
+        gauge(out, "beacon_pending_logins", "Connections accepted and still logging in", proxy.pendingLogins());
         gauge(out, "beacon_network_lag_milliseconds", "Current delay of the slowest network thread",
                 proxy.watchdog().currentLagMillis());
         gauge(out, "beacon_network_lag_max_milliseconds", "Longest network thread delay since the previous scrape",

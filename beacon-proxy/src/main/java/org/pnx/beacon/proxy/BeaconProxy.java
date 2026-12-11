@@ -129,6 +129,11 @@ public final class BeaconProxy implements ProxyServer {
     private ProtocolCodecs codecs;
     private NetworkTransport transport;
     private EventLoopGroup eventLoopGroup;
+    /** Connections accepted and not yet in the game, against {@code security.max-pending-logins}. */
+    private final java.util.concurrent.atomic.AtomicInteger pendingLogins = new java.util.concurrent.atomic.AtomicInteger();
+    /** Run once the connection's login is over, joined or not: frees its place among the pending logins. */
+    public static final io.netty.util.AttributeKey<Runnable> LOGIN_SLOT = io.netty.util.AttributeKey.valueOf("beacon-login-slot");
+    private static final org.pnx.beacon.proxy.util.LogLimiter PENDING_REFUSALS = new org.pnx.beacon.proxy.util.LogLimiter(10);
     private final org.pnx.beacon.proxy.network.LoopWatchdog watchdog = new org.pnx.beacon.proxy.network.LoopWatchdog();
     private ConnectionLimiter limiter;
     private PingAdvertiser advertiser;
@@ -417,6 +422,23 @@ public final class BeaconProxy implements ProxyServer {
             return;
         }
         connection.channel().closeFuture().addListener(future -> limiter.close(ip));
+        int maxPending = config.security().maxPendingLogins();
+        if (maxPending > 0 && pendingLogins.get() >= maxPending) {
+            PENDING_REFUSALS.info(LOGGER, "Refused a connection from {}: {} connections are already logging in",
+                    ip.getHostAddress(), maxPending);
+            connection.setHandler(PacketHandler.NO_OP);
+            connection.close("Server busy");
+            return;
+        }
+        pendingLogins.incrementAndGet();
+        java.util.concurrent.atomic.AtomicBoolean held = new java.util.concurrent.atomic.AtomicBoolean(true);
+        Runnable releaseSlot = () -> {
+            if (held.getAndSet(false)) {
+                pendingLogins.decrementAndGet();
+            }
+        };
+        connection.channel().attr(LOGIN_SLOT).set(releaseSlot);
+        connection.channel().closeFuture().addListener(future -> releaseSlot.run());
         connection.setHandler(new ClientLoginHandler(this, connection));
     }
 
@@ -460,12 +482,18 @@ public final class BeaconProxy implements ProxyServer {
     }
 
     /** Pings every server and logs servers going up or down. */
+    /** Health checks in a row an online server must miss to be marked offline. */
+    static final int MISSED_PINGS_BEFORE_OFFLINE = 2;
+
     private void checkServers() {
         Duration timeout = Duration.ofMillis(config.healthCheck().timeoutMillis());
         for (BackendServerImpl server : servers.all()) {
             pinger.ping(server.getInfo(), timeout).thenAccept(status -> {
                 ServerStatus previous = server.getStatus();
-                server.setStatus(status);
+                if (!server.applyCheck(status, MISSED_PINGS_BEFORE_OFFLINE)) {
+                    LOGGER.debug("Server {} missed a health check; still counted online", server.getName());
+                    return;
+                }
                 if (previous.state() != status.state()) {
                     publish("server_status", Map.of("server", server.getName(),
                             "state", status.state().name().toLowerCase(), "latency", status.latencyMillis()));
@@ -721,6 +749,11 @@ public final class BeaconProxy implements ProxyServer {
 
     public QueueManager queue() {
         return queue;
+    }
+
+    /** Connections accepted and still logging in. */
+    public int pendingLogins() {
+        return pendingLogins.get();
     }
 
     public org.pnx.beacon.proxy.network.LoopWatchdog watchdog() {

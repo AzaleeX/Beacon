@@ -584,6 +584,7 @@ lists **every** error at startup and refuses to start — rather than running wi
 | `network.packet-limit` | `8000` | RakNet packets per second per IP. |
 | `security.max-connections-per-ip` | `5` | Max simultaneous connections per IP (0 = unlimited). |
 | `security.logins-per-minute` | `20` | Connection attempts per IP per minute (0 = unlimited). |
+| `security.max-pending-logins` | `200` | Connections still logging in, all addresses together; past it new ones are refused until some finish (0 = unlimited). |
 | `health-check.enabled` / `interval` / `timeout` | `true` / `10` s / `2000` ms | Regular ping of the PNX servers. |
 | `permissions.operators` | `[]` | Usernames or XUIDs with all permissions. |
 | `permissions.default` | server, hub | Permissions every player has. |

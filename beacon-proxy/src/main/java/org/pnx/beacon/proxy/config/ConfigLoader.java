@@ -387,7 +387,8 @@ public final class ConfigLoader {
         Section securitySection = root.section("security");
         BeaconConfig.Security security = new BeaconConfig.Security(
                 securitySection.integer("max-connections-per-ip", 5, 0, 10_000),
-                securitySection.integer("logins-per-minute", 20, 0, 100_000));
+                securitySection.integer("logins-per-minute", 20, 0, 100_000),
+                securitySection.integer("max-pending-logins", 200, 0, 100_000));
 
         Section healthSection = root.section("health-check");
         BeaconConfig.HealthCheck healthCheck = new BeaconConfig.HealthCheck(

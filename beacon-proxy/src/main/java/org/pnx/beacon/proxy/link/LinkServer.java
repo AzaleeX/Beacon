@@ -63,6 +63,8 @@ public final class LinkServer implements Messenger {
     private static final int MAX_LINE = 1024 * 1024;
     /** A server reports every 2 s; silence for this long means the link is dead. */
     private static final int IDLE_SECONDS = 15;
+    /** Bytes waiting to be sent to one server before its link is considered stuck. */
+    static final long MAX_BACKLOG = 16L * 1024 * 1024;
 
     private final BeaconProxy proxy;
     private final SharedDataStore data;
@@ -207,9 +209,21 @@ public final class LinkServer implements Messenger {
         }
 
         void send(JsonObject message) {
-            if (ctx != null && ctx.channel().isActive()) {
-                ctx.writeAndFlush(gson.toJson(message) + "\n");
+            if (ctx == null || !ctx.channel().isActive()) {
+                return;
             }
+            // A server that stopped reading its link (frozen main thread, full socket) would make the
+            // proxy queue every message for it without limit: past MAX_BACKLOG the link is closed, and
+            // Beacon-PNX reconnects once its server reads again.
+            io.netty.channel.ChannelOutboundBuffer backlog = ctx.channel().unsafe().outboundBuffer();
+            if (backlog != null && backlog.totalPendingWriteBytes() > MAX_BACKLOG) {
+                LOGGER.warn("Beacon link of {} is not reading ({} KB waiting); closing it",
+                        server == null ? ctx.channel().remoteAddress() : server.getName(),
+                        backlog.totalPendingWriteBytes() / 1024);
+                ctx.close();
+                return;
+            }
+            ctx.writeAndFlush(gson.toJson(message) + "\n");
         }
 
         @Override
@@ -370,10 +384,6 @@ public final class LinkServer implements Messenger {
     }
 
     /**
-     * The link of {@code server} closed. When the server does not answer pings either, it crashed: its
-     * players are moved at once instead of waiting for their connections to time out.
-     */
-    /**
      * Warns when linked servers run different builds: a fast switch between them cannot keep the client's world
      * consistent, so Beacon reconnects players between them instead.
      */
@@ -393,18 +403,27 @@ public final class LinkServer implements Messenger {
         }
     }
 
+    /**
+     * The link of {@code server} closed. When the server does not answer pings either, it crashed: its
+     * players are moved at once instead of waiting for their connections to time out. Two pings must fail,
+     * so one lost datagram after a link hiccup does not move everyone off a server that is fine.
+     */
     private void checkCrash(BackendServerImpl server) {
         BeaconConfig.HealthCheck settings = proxy.config().healthCheck();
         if (!settings.evacuateOnCrash() || server.getPlayers().isEmpty()) {
             return;
         }
-        proxy.pinger().ping(server.getInfo(), Duration.ofMillis(settings.timeoutMillis())).thenAccept(status -> {
-            server.setStatus(status);
-            if (status.state() == ServerStatus.State.OFFLINE && !isLinked(server)) {
-                LOGGER.warn("Server {} crashed: moving its {} player(s)", server.getName(), server.getPlayers().size());
-                proxy.evacuate(server, "Server " + server.getName() + " stopped responding");
-            }
-        });
+        Duration timeout = Duration.ofMillis(settings.timeoutMillis());
+        proxy.pinger().ping(server.getInfo(), timeout)
+                .thenCompose(first -> first.state() == ServerStatus.State.OFFLINE
+                        ? proxy.pinger().ping(server.getInfo(), timeout) : java.util.concurrent.CompletableFuture.completedFuture(first))
+                .thenAccept(status -> {
+                    server.setStatus(status);
+                    if (status.state() == ServerStatus.State.OFFLINE && !isLinked(server)) {
+                        LOGGER.warn("Server {} crashed: moving its {} player(s)", server.getName(), server.getPlayers().size());
+                        proxy.evacuate(server, "Server " + server.getName() + " stopped responding");
+                    }
+                });
     }
 
     private static double number(JsonObject json, String key) {

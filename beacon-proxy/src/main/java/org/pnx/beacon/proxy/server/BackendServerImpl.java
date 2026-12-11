@@ -61,6 +61,25 @@ public final class BackendServerImpl implements BackendServer {
         this.status = Objects.requireNonNull(status);
     }
 
+    /** Pings in a row an online server did not answer; one lost datagram must not take it out of routing. */
+    private final java.util.concurrent.atomic.AtomicInteger missedPings = new java.util.concurrent.atomic.AtomicInteger();
+
+    /**
+     * Applies a health check result. An online server is only marked offline after {@code confirm} misses in
+     * a row (a single UDP ping can be lost); returns whether the status was applied.
+     */
+    public boolean applyCheck(ServerStatus checked, int confirm) {
+        if (checked.state() == ServerStatus.State.OFFLINE && status.state() == ServerStatus.State.ONLINE
+                && missedPings.incrementAndGet() < confirm) {
+            return false;
+        }
+        if (checked.state() != ServerStatus.State.OFFLINE) {
+            missedPings.set(0);
+        }
+        setStatus(checked);
+        return true;
+    }
+
     @Override
     public Optional<ServerHealth> getHealth() {
         return Optional.ofNullable(health);

@@ -95,8 +95,16 @@ server software, serving RakNet and NetherNet (WebRTC) players from one address.
 - Beacon-PNX `/beaconpnx` (`beacon.pnx.status`): forwarding and link state, and
   `/beaconpnx player <name>` for what Beacon forwarded about a player (including where they came from).
 
+- `security.max-pending-logins` (200): connections still logging in, all addresses together; past it new
+  ones are refused until some finish, so a flood from many addresses cannot exhaust the proxy.
+  Prometheus: `beacon_pending_logins`.
+
 ### Changed
 
+- One lost health-check ping no longer takes an online server out of routing: two in a row are needed.
+  Likewise a server whose link drops is only evacuated when two pings fail.
+- A Beacon-PNX link that stops reading (16 MB waiting) is closed instead of growing in memory; the plugin
+  reconnects.
 - Relaying is cheaper per packet: packet ids are resolved once per player and tested in tables instead
   of hashed sets, registries are only checksummed when the packet is one, the entity-id scan of fast
   switching reads each packet once whatever the number of ids, and the chat filter is one pattern.

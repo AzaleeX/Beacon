@@ -291,7 +291,11 @@ public record BeaconConfig(
                           boolean acceptNewerProtocols, boolean proxyProtocol, int packetLimit) {
     }
 
-    public record Security(int maxConnectionsPerIp, int loginsPerMinute) {
+    /**
+     * @param maxPendingLogins connections still logging in, all addresses together, before new ones are
+     *                         refused (0: no limit): a flood from many addresses cannot exhaust the proxy
+     */
+    public record Security(int maxConnectionsPerIp, int loginsPerMinute, int maxPendingLogins) {
     }
 
     /**

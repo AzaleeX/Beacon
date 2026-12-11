@@ -594,6 +594,10 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
         lastServer = server.getName();
         server.addPlayer(this);
         joined = true;
+        Runnable loginSlot = client.channel().attr(org.pnx.beacon.proxy.BeaconProxy.LOGIN_SLOT).getAndSet(null);
+        if (loginSlot != null) {
+            loginSlot.run();
+        }
 
         client.forward(loginSuccess);
         client.flush();
@@ -678,6 +682,7 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
             if (decoded instanceof RespawnPacket respawn) {
                 // Searching: the death screen is up (or a join begins); ready: the player is back in the world.
                 dead = respawn.getState() == PlayerRespawnState.SEARCHING_FOR_SPAWN;
+                LOGGER.debug("{} respawn state {} from {}", getName(), respawn.getState(), currentServer);
             }
         }
         if (swap != null && swappablePackets.contains(id) && swap.mayContain(wrapper.getPacketBuffer())) {
