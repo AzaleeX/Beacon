@@ -101,6 +101,13 @@ server software, serving RakNet and NetherNet (WebRTC) players from one address.
 
 ### Changed
 
+- The setup wizard is rewritten: six steps with a progress bar, a review where any step can be changed,
+  `<` to go back, `?` for help and `q` to quit at every question. It pings each server to pick RakNet
+  or NetherNet by itself (it used to write every server as RakNet), checks names and addresses, keeps
+  the comments of the default config, moves the NetherNet port with the listener port, writes the file
+  atomically after checking it loads, and says what to do next (the Beacon-PNX secret, the address to
+  join). Symbols fall back to what old Windows consoles can show; without a real terminal it is skipped.
+- Fast switching looks up the ids of the packets it follows once per player instead of on every packet.
 - One lost health-check ping no longer takes an online server out of routing: two in a row are needed.
   Likewise a server whose link drops is only evacuated when two pings fail.
 - A Beacon-PNX link that stops reading (16 MB waiting) is closed instead of growing in memory; the plugin

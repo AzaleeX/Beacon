@@ -224,8 +224,17 @@ cd beacon
 The scripts check that Java 25 is installed and say where to get it, and set the memory
 (`BEACON_MEMORY=2G ./start.sh` for more). `java -jar Beacon.jar --help` lists the options.
 
-On the first start an interactive **setup wizard** asks for the essentials and writes `config.yml`
-(run it again later with `--setup`). Beacon also creates a **random `forwarding.secret`**, `plugins/`
+On the first start an interactive **setup wizard** asks for the essentials in six short steps
+(network, servers, security, storage, REST API, review) and writes a commented `config.yml`:
+
+- each server's address is pinged, and its transport (RakNet or NetherNet) is picked from the answer;
+- every answer is checked (names, `host:port`, a server on the proxy's own port...);
+- `<` goes back a step, `?` explains a question, `q` quits without writing anything;
+- the review lets you change any step before the file is written; a replaced config is kept as
+  `config.yml.bak`.
+
+Run it again later with `--setup`. Without a terminal (a service, Docker without `-it`) it is skipped and
+the default config is used. Beacon also creates a **random `forwarding.secret`**, `plugins/`
 and `logs/`. Its console shows the listener, RakNet and NetherNet both.
 
 > Prefer Docker? `docker compose up -d` from the repository, see [section 12](#12-production-deployment).

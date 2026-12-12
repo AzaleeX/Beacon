@@ -154,6 +154,12 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
     private final int textId;
     private final int latencyId;
     private final int chunkRadiusId;
+    /** Ids looked at for every packet of a fast switch, resolved once. */
+    private final int playerActionId;
+    private final int loadingScreenId;
+    private final int subChunkRequestId;
+    private final int startGameId;
+    private final int playStatusId;
     /** Stops reading the server while the player's connection is full, and the player while the server's is. */
     private final Backpressure towardClient;
     private final Backpressure towardServer;
@@ -205,6 +211,11 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
         this.textId = PacketIdSet.idOf(full, TextPacket.class);
         this.latencyId = PacketIdSet.idOf(full, NetworkStackLatencyPacket.class);
         this.chunkRadiusId = PacketIdSet.idOf(full, RequestChunkRadiusPacket.class);
+        this.playerActionId = PacketIdSet.idOf(full, PlayerActionPacket.class);
+        this.loadingScreenId = PacketIdSet.idOf(full, ServerboundLoadingScreenPacket.class);
+        this.subChunkRequestId = PacketIdSet.idOf(full, SubChunkRequestPacket.class);
+        this.startGameId = PacketIdSet.idOf(full, StartGamePacket.class);
+        this.playStatusId = PacketIdSet.idOf(full, PlayStatusPacket.class);
         this.towardClient = new Backpressure(loop, identity.name() + " (to the player)", () -> {
             BackendConnection current = backend;
             return current == null ? null : current::setReading;
@@ -1230,7 +1241,7 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
             clientPackets.merge(wrapper.getPacketId(), 1, Integer::sum);
             // Until the client heads into the new world, what it does belongs to no server.
             boolean ours = phase == Phase.FIRST_CHANGE;
-            if (wrapper.getPacketId() == codecs.full().getPacketDefinition(PlayerActionPacket.class).getId()
+            if (wrapper.getPacketId() == playerActionId
                     && decodeFromClient(wrapper) instanceof PlayerActionPacket action) {
                 note("client action " + action.getAction());
                 if (action.getAction() == PlayerActionType.CHANGE_DIMENSION_ACK) {
@@ -1252,7 +1263,7 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
                     client.flush();
                     return true;
                 }
-            } else if (wrapper.getPacketId() == codecs.full().getPacketDefinition(ServerboundLoadingScreenPacket.class).getId()
+            } else if (wrapper.getPacketId() == loadingScreenId
                     && decodeFromClient(wrapper) instanceof ServerboundLoadingScreenPacket screen) {
                 note("client loading screen " + screen.getType());
                 if (screen.getType() == ServerboundLoadingScreenPacketType.START_LOADING_SCREEN) {
@@ -1264,7 +1275,7 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
                 }
                 return ours;
             } else if (phase == Phase.FIRST_CHANGE
-                    && wrapper.getPacketId() == codecs.full().getPacketDefinition(SubChunkRequestPacket.class).getId()
+                    && wrapper.getPacketId() == subChunkRequestId
                     && decodeFromClient(wrapper) instanceof SubChunkRequestPacket request) {
                 // The intermediate dimension is the proxy's: its sub-chunks are all air. A late request for the
                 // old world is dropped: answering it would put air into the new world's chunks.
@@ -1325,7 +1336,7 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
                     case ResourcePackStackPacket ignored -> respond(ResourcePackResponse.RESOURCE_PACK_STACK_FINISHED);
                     case StartGamePacket start -> begin(start);
                     case null -> {
-                        if (wrapper.getPacketId() == codecs.full().getPacketDefinition(StartGamePacket.class).getId()) {
+                        if (wrapper.getPacketId() == startGameId) {
                             fail("cannot read the new server's StartGame");
                         }
                     }
@@ -1334,7 +1345,7 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
                 }
                 return true;
             }
-            if (wrapper.getPacketId() == codecs.full().getPacketDefinition(LevelChunkPacket.class).getId()) {
+            if (wrapper.getPacketId() == levelChunkId) {
                 boolean requested = requestsSubChunks(wrapper);
                 target.setChunkMode(requested);
                 if (requested != oldChunkMode) {
@@ -1343,7 +1354,7 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
                     return true;
                 }
             }
-            boolean playerSpawn = wrapper.getPacketId() == codecs.full().getPacketDefinition(PlayStatusPacket.class).getId()
+            boolean playerSpawn = wrapper.getPacketId() == playStatusId
                     && decode(wrapper) instanceof PlayStatusPacket status && status.getStatus() == PlayStatus.PLAYER_SPAWN;
             boolean hold = phase == Phase.FIRST_CHANGE;
             if (hold) {
