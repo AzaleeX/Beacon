@@ -159,7 +159,15 @@ public final class ClusterManager {
 
     /** Players on every proxy of the cluster, this one included. */
     public int networkPlayerCount() {
-        return proxy.getPlayerCount() + remotePlayers().size();
+        // Asked on every server-list ping: counts without copying any list.
+        long now = System.currentTimeMillis();
+        int remote = 0;
+        for (Node node : nodes.values()) {
+            if (now - node.seenMillis() < NODE_TIMEOUT_MILLIS) {
+                remote += node.players().size();
+            }
+        }
+        return proxy.getPlayerCount() + remote;
     }
 
     public List<RemotePlayer> remotePlayers() {

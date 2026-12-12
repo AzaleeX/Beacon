@@ -44,6 +44,12 @@ public final class EventManagerImpl implements EventManager {
     /** A handler slower than this is reported, so a plugin blocking the event bus is easy to find. */
     private static final long SLOW_HANDLER_NANOS = java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(500);
     static final long DEFAULT_TIMEOUT_MILLIS = 10_000;
+    /**
+     * Arms the event timeouts. Each one is cancelled, and dropped from the queue, as soon as its event
+     * completes: a busy network fires many events, and a timer left behind would hold each event for the
+     * whole timeout.
+     */
+    private static final java.util.concurrent.ScheduledThreadPoolExecutor TIMEOUTS = timeouts();
 
     public EventManagerImpl(Executor executor) {
         this(executor, DEFAULT_TIMEOUT_MILLIS);
@@ -132,7 +138,7 @@ public final class EventManagerImpl implements EventManager {
                 result.complete(value);
             }
         });
-        CompletableFuture.delayedExecutor(timeoutMillis, java.util.concurrent.TimeUnit.MILLISECONDS).execute(() -> {
+        Runnable expire = () -> {
             if (result.isDone()) {
                 return;
             }
@@ -150,8 +156,28 @@ public final class EventManagerImpl implements EventManager {
                         late == null || late.plugin() == null ? "Beacon" : late.plugin().getDescription().id(),
                         refused ? " and refused it" : "");
             }
-        });
+        };
+        // The timer thread only hands the expiry over: what waits on the event then runs on the executor.
+        java.util.concurrent.ScheduledFuture<?> timeout = TIMEOUTS.schedule(() -> executor.execute(expire),
+                timeoutMillis, java.util.concurrent.TimeUnit.MILLISECONDS);
+        result.whenComplete((value, error) -> timeout.cancel(false));
         return result;
+    }
+
+    /** Pending event timeouts, for tests. */
+    static int pendingTimeouts() {
+        return TIMEOUTS.getQueue().size();
+    }
+
+    private static java.util.concurrent.ScheduledThreadPoolExecutor timeouts() {
+        java.util.concurrent.ScheduledThreadPoolExecutor executor = new java.util.concurrent.ScheduledThreadPoolExecutor(1,
+                runnable -> {
+                    Thread thread = new Thread(runnable, "beacon-event-timeouts");
+                    thread.setDaemon(true);
+                    return thread;
+                });
+        executor.setRemoveOnCancelPolicy(true);
+        return executor;
     }
 
     private List<Handler> resolve(Class<?> eventClass) {

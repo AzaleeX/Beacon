@@ -67,6 +67,22 @@ class ServerPingerTest {
     }
 
     @Test
+    void aClosedPortIsOfflineWithoutWaitingForTheTimeout() throws Exception {
+        int port;
+        try (DatagramSocket probe = new DatagramSocket(0, InetAddress.getLoopbackAddress())) {
+            port = probe.getLocalPort();
+        }
+        long start = System.nanoTime();
+        ServerStatus status = new ServerPinger(Executors.newVirtualThreadPerTaskExecutor())
+                .ping(new InetSocketAddress(InetAddress.getLoopbackAddress(), port), Duration.ofSeconds(10))
+                .get(15, TimeUnit.SECONDS);
+        assertEquals(ServerStatus.State.OFFLINE, status.state());
+        // Nobody listens: the loopback answers "port unreachable" and the ping gives up at once.
+        assertTrue(System.nanoTime() - start < TimeUnit.SECONDS.toNanos(5),
+                "took " + (System.nanoTime() - start) / 1_000_000 + " ms");
+    }
+
+    @Test
     void ignoresDatagramsThatAreNotOurPong() {
         byte[] garbage = new byte[40];
         Arrays.fill(garbage, (byte) 1);

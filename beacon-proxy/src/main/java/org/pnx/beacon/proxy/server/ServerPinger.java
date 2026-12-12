@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetSocketAddress;
+import java.net.PortUnreachableException;
 import java.net.SocketTimeoutException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -100,10 +101,13 @@ public final class ServerPinger {
         }
         long deadline = System.nanoTime() + timeout.toNanos();
         try (DatagramSocket socket = new DatagramSocket()) {
+            // Connected: only the server's answers are read, and a closed port reports at once (ICMP port
+            // unreachable) instead of after the whole timeout, so a dead local server is seen right away.
+            socket.connect(target);
             long sentAt = System.currentTimeMillis();
             ByteBuffer request = ByteBuffer.allocate(1 + 8 + MAGIC.length + 8);
             request.put(UNCONNECTED_PING).putLong(sentAt).put(MAGIC).putLong(guid);
-            socket.send(new DatagramPacket(request.array(), request.capacity(), target));
+            socket.send(new DatagramPacket(request.array(), request.capacity()));
 
             byte[] buffer = new byte[2048];
             while (true) {
@@ -119,7 +123,7 @@ public final class ServerPinger {
                     return status;
                 }
             }
-        } catch (SocketTimeoutException e) {
+        } catch (SocketTimeoutException | PortUnreachableException e) {
             return offline();
         } catch (IOException e) {
             return offline();

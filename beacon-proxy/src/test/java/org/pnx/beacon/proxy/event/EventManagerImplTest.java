@@ -92,4 +92,21 @@ class EventManagerImplTest {
         assertTrue(event.isCancelled(), "an unanswered cancellable event must be refused, not let through");
         never.countDown();
     }
+
+    @Test
+    void finishedEventsLeaveNoTimerBehind() throws Exception {
+        EventManagerImpl events = new EventManagerImpl(Executors.newVirtualThreadPerTaskExecutor(), 60_000);
+        events.subscribe(null, TestEvent.class, PostOrder.NORMAL, event -> event.calls.add("seen"));
+        int before = EventManagerImpl.pendingTimeouts();
+        List<java.util.concurrent.CompletableFuture<TestEvent>> fired = new ArrayList<>();
+        for (int i = 0; i < 2_000; i++) {
+            fired.add(events.fire(new TestEvent()));
+        }
+        for (var future : fired) {
+            future.get(5, TimeUnit.SECONDS);
+        }
+        // Each timer is cancelled when its event completes; none waits out the minute holding its event.
+        assertTrue(EventManagerImpl.pendingTimeouts() <= before + 10,
+                "timers left: " + (EventManagerImpl.pendingTimeouts() - before));
+    }
 }

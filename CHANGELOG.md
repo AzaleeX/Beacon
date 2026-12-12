@@ -101,6 +101,8 @@ server software, serving RakNet and NetherNet (WebRTC) players from one address.
   Prometheus: `beacon_pending_logins`.
 
 ### Changed
+- A RakNet health check or switch to a server whose port is closed answers at once (ICMP port unreachable) instead of waiting for the whole timeout.
+- Finding an online player by name (commands, API, cluster) is a map lookup instead of a scan of every player; the network player count shown on server-list pings no longer copies the cluster's player lists.
 - Batches under 256 bytes go out uncompressed (protocol 649 and later), to players and to servers alike, and clients are told the same threshold: movement, entity updates and the like no longer cost a deflate (and an inflate) each.
 - Every firewall change (manual bans typed in game or sent by the API, unbans, allow list, expiry) is written in the background, in order and coalesced, never on a network thread; flushed on shutdown.
 - `/gmute` and `/gunmute` no longer write `chat.json` on the spot: the chat tick saves it within a second.
@@ -144,6 +146,7 @@ server software, serving RakNet and NetherNet (WebRTC) players from one address.
 - Automatic chat announcements (`chat.announcements`): an existing section is reported as ignored.
 
 ### Fixed
+- Every fired event left its 10 s timeout timer queued, holding the event, until it expired: the timer is now cancelled when the event completes.
 - A second Beacon started on a folder in use now prints one line and exits, instead of a Log4j error about `logs/latest.log` first.
 - `DELETE /api/bans/{target}` could not lift a range ban such as `192.168.1.0/24` (the slash split the path).
 

@@ -119,6 +119,8 @@ public final class BeaconProxy implements ProxyServer {
     private final LoginForger forger = new LoginForger();
     private final ConsoleSource console = new ConsoleSource();
     private final Map<UUID, ProxiedPlayer> players = new ConcurrentHashMap<>();
+    /** The same players by lower-case name, so commands, the API and the cluster find one without a scan. */
+    private final Map<String, ProxiedPlayer> playersByName = new ConcurrentHashMap<>();
     private final List<Channel> listeners = new ArrayList<>();
     private final AtomicBoolean shuttingDown = new AtomicBoolean();
     private final CountDownLatch stopped = new CountDownLatch(1);
@@ -682,10 +684,21 @@ public final class BeaconProxy implements ProxyServer {
 
     public void addPlayer(ProxiedPlayer player) {
         players.put(player.getUniqueId(), player);
+        playersByName.put(nameKey(player.getName()), player);
     }
 
     public void removePlayer(ProxiedPlayer player) {
         players.remove(player.getUniqueId(), player);
+        String key = nameKey(player.getName());
+        if (playersByName.remove(key, player)) {
+            // Two sessions of one name can overlap for a moment (a rejoin): keep pointing at the one left.
+            players.values().stream().filter(other -> nameKey(other.getName()).equals(key)).findFirst()
+                    .ifPresent(other -> playersByName.putIfAbsent(key, other));
+        }
+    }
+
+    private static String nameKey(String name) {
+        return name.toLowerCase(Locale.ROOT);
     }
 
     /** A session of the same person: same UUID, same XUID, or the same name. */
@@ -861,10 +874,7 @@ public final class BeaconProxy implements ProxyServer {
 
     @Override
     public Optional<Player> getPlayer(String name) {
-        return players.values().stream()
-                .filter(player -> player.getName().equalsIgnoreCase(name))
-                .<Player>map(player -> player)
-                .findFirst();
+        return name == null ? Optional.empty() : Optional.ofNullable(playersByName.get(nameKey(name)));
     }
 
     @Override
