@@ -5,7 +5,6 @@ import io.netty.util.concurrent.EventExecutor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -38,7 +37,7 @@ public final class LoopWatchdog {
         }
     }
 
-    private final List<Beat> beats = new ArrayList<>();
+    private final List<Beat> beats = new java.util.concurrent.CopyOnWriteArrayList<>();
     private final AtomicLong stalls = new AtomicLong();
     private final AtomicLong worstLagMillis = new AtomicLong();
     private volatile boolean running;
@@ -46,6 +45,12 @@ public final class LoopWatchdog {
 
     public void start(EventLoopGroup group) {
         running = true;
+        watch(group);
+        monitor = Thread.ofPlatform().daemon().name("beacon-watchdog").start(this::watch);
+    }
+
+    /** Also watches the threads of {@code group} (the Beacon link's, for one). */
+    public void watch(EventLoopGroup group) {
         for (EventExecutor loop : group) {
             Beat beat = new Beat(loop);
             beats.add(beat);
@@ -54,7 +59,6 @@ public final class LoopWatchdog {
                 beat.last = System.nanoTime();
             }, 0, BEAT_MILLIS, TimeUnit.MILLISECONDS);
         }
-        monitor = Thread.ofPlatform().daemon().name("beacon-watchdog").start(this::watch);
     }
 
     public void stop() {
@@ -127,7 +131,7 @@ public final class LoopWatchdog {
                 stack.append("\n    at ").append(frame);
             }
         }
-        LOGGER.warn("Network thread {} has been stuck for {} ms: the players it carries are frozen. It is in:{}",
+        LOGGER.warn("Network thread {} has been stuck for {} ms: everything it carries (players, links) is frozen. It is in:{}",
                 name(beat), lag, stack.isEmpty() ? " (unknown)" : stack);
     }
 

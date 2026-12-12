@@ -178,8 +178,11 @@ final class ApiHandler extends SimpleChannelInboundHandler<Object> {
                     yield proxy.chat().unmute(target) ? Reply.ok(Map.of("unmuted", target))
                             : Reply.error(HttpResponseStatus.NOT_FOUND, target + " is not muted");
                 }
-                if (parts.length == 4 && path.startsWith("/api/bans/") && method.equals(HttpMethod.DELETE)) {
-                    String target = QueryStringDecoder.decodeComponent(parts[3]);
+                if (path.startsWith("/api/bans/") && path.length() > "/api/bans/".length()
+                        && method.equals(HttpMethod.DELETE)) {
+                    // The rest of the path: a range such as 192.168.1.0/24 holds a slash (sent as is or as %2F,
+                    // which the path decoding turns back into one).
+                    String target = path.substring("/api/bans/".length());
                     yield proxy.firewall().unban(target) ? Reply.ok(Map.of("unbanned", target))
                             : Reply.error(HttpResponseStatus.NOT_FOUND, "no ban for " + target);
                 }

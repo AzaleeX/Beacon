@@ -27,6 +27,13 @@ final class ChatCommands {
     static void register(BeaconProxy proxy, CommandManagerImpl commands) {
         // Who last wrote to whom, by name, so /r answers them on whichever server they are now.
         Map<String, String> lastPartner = new ConcurrentHashMap<>();
+        // Forgotten when the player leaves the network, or the map would keep everyone who ever wrote.
+        proxy.getEventManager().subscribe(null, org.pnx.beacon.api.event.player.DisconnectEvent.class,
+                org.pnx.beacon.api.event.PostOrder.LAST, event -> {
+                    if (!event.serverSwitch()) {
+                        lastPartner.remove(key(event.player().getName()));
+                    }
+                });
         commands.register(null, "msg", command(null, "Sends a private message to a player on any server",
                 "/msg <player> <message>", (source, args) -> {
                     if (args.length < 2) {

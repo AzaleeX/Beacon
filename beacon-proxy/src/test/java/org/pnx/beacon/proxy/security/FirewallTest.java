@@ -87,6 +87,49 @@ class FirewallTest {
     }
 
     @Test
+    void manyBansStayCheapAndExact(@TempDir Path dir) throws Exception {
+        AtomicLong now = new AtomicLong(1_000_000);
+        Firewall firewall = new Firewall(dir.resolve("firewall.json"), now::get);
+        for (int i = 0; i < 2_000; i++) {
+            InetAddress flooder = InetAddress.getByAddress(new byte[]{10, 1, (byte) (i >> 8), (byte) i});
+            firewall.apply(new Firewall.Ban(Firewall.Type.ADDRESS, IpRange.of(flooder).toString(), null, "flood",
+                    now.get(), now.get() + 60_000, "Firewall", true));
+        }
+        firewall.banAddress(IpRange.parse("203.0.113.0/24").orElseThrow(), null, "range", "Admin", false);
+        long start = System.nanoTime();
+        for (int i = 0; i < 100_000; i++) {
+            firewall.findBan(InetAddress.getByAddress(new byte[]{(byte) 198, 51, 100, (byte) i}));
+        }
+        assertTrue(System.nanoTime() - start < java.util.concurrent.TimeUnit.SECONDS.toNanos(2),
+                "the connection check must not scale with the number of bans");
+        assertTrue(firewall.findBan(InetAddress.getByName("10.1.3.7")).isPresent(), "single addresses are found");
+        assertTrue(firewall.findBan(InetAddress.getByName("203.0.113.99")).isPresent(), "ranges are found");
+        assertFalse(firewall.findBan(InetAddress.getByName("10.2.0.1")).isPresent());
+
+        assertTrue(firewall.unban("10.1.3.7"));
+        assertFalse(firewall.findBan(InetAddress.getByName("10.1.3.7")).isPresent(), "a lifted ban leaves the index");
+        now.addAndGet(61_000);
+        assertFalse(firewall.findBan(InetAddress.getByName("10.1.0.1")).isPresent(), "expired bans no longer match");
+        assertTrue(firewall.findBan(InetAddress.getByName("203.0.113.1")).isPresent(), "permanent ones still do");
+    }
+
+    @Test
+    void automaticBansAreSavedBehindTheCaller(@TempDir Path dir) throws Exception {
+        AtomicLong now = new AtomicLong(5_000_000);
+        Path file = dir.resolve("firewall.json");
+        Firewall firewall = new Firewall(file, now::get);
+        InetAddress address = InetAddress.getByName("192.0.2.77");
+        for (int i = 0; i < 3; i++) {
+            firewall.recordViolation(address, AUTO_BAN);
+        }
+        assertTrue(firewall.findBan(address).isPresent(), "enforced at once, before it is written");
+        firewall.flush();
+        Firewall reloaded = new Firewall(file, now::get);
+        reloaded.load();
+        assertTrue(reloaded.findBan(address).isPresent(), "written once the writer is done");
+    }
+
+    @Test
     void allowListForWhitelistMode(@TempDir Path dir) throws Exception {
         Firewall firewall = new Firewall(dir.resolve("firewall.json"));
         IpRange office = IpRange.parse("172.16.0.0/12").orElseThrow();

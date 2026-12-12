@@ -100,6 +100,11 @@ server software, serving RakNet and NetherNet (WebRTC) players from one address.
   Prometheus: `beacon_pending_logins`.
 
 ### Changed
+- The firewall indexes its bans: the check made on every connection no longer parses each ban, however many there are.
+- Automatic (flood) bans are written to disk and to the database in the background, coalesced, instead of on the network thread; they are flushed on shutdown.
+- The cluster port accepts at most 64 connections at a time.
+- The network watchdog also watches the Beacon link's thread.
+- The `/r` partner of a player is forgotten when they leave the network.
 
 - The setup wizard is rewritten: six steps with a progress bar, a review where any step can be changed,
   `<` to go back, `?` for help and `q` to quit at every question. It pings each server to pick RakNet
@@ -132,6 +137,7 @@ server software, serving RakNet and NetherNet (WebRTC) players from one address.
 - Automatic chat announcements (`chat.announcements`): an existing section is reported as ignored.
 
 ### Fixed
+- `DELETE /api/bans/{target}` could not lift a range ban such as `192.168.1.0/24` (the slash split the path).
 
 - `/pinfo` showed the NetherNet signaling URL (`http://host:19132:19132`) as the joined address.
 - Commands longer than 1024 characters are refused at the proxy instead of reaching the server.

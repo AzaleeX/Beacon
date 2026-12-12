@@ -88,6 +88,9 @@ public final class LinkServer implements Messenger {
 
     public void start(BeaconConfig.Link settings) {
         group = new MultiThreadIoEventLoopGroup(1, new DefaultThreadFactory("beacon-link", true), NioIoHandler.newFactory());
+        if (proxy.watchdog() != null) {
+            proxy.watchdog().watch(group);
+        }
         channel = new ServerBootstrap()
                 .group(group)
                 .channel(NioServerSocketChannel.class)

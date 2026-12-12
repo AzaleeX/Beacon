@@ -16,6 +16,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
@@ -79,6 +80,19 @@ public final class Firewall {
     private final Gson compact = new Gson();
     private final List<Ban> bans = new CopyOnWriteArrayList<>();
     private final List<IpRange> allow = new CopyOnWriteArrayList<>();
+    /**
+     * Address bans parsed once: single addresses by address, wider ranges in a list. Rebuilt on every change
+     * of {@link #bans}, so the check done for every new connection never parses a ban again.
+     */
+    private volatile AddressIndex index = AddressIndex.EMPTY;
+    /** Writes automatic bans off the caller's thread (a network thread in a flood), in order. */
+    private final java.util.concurrent.ExecutorService writer = java.util.concurrent.Executors.newSingleThreadExecutor(
+            Thread.ofPlatform().name("beacon-firewall-writer").daemon(true).factory());
+    private final java.util.concurrent.atomic.AtomicBoolean fileSavePending = new java.util.concurrent.atomic.AtomicBoolean();
+
+    private record AddressIndex(Map<InetAddress, Ban> single, List<Map.Entry<IpRange, Ban>> ranges) {
+        static final AddressIndex EMPTY = new AddressIndex(Map.of(), List.of());
+    }
     private SqlDatabase database = SqlDatabase.disabled();
     private final Map<InetAddress, Deque<Long>> violations = new ConcurrentHashMap<>();
     /** Told about bans set or lifted by hand here, not about automatic ones nor those from another proxy. */
@@ -123,6 +137,7 @@ public final class Firewall {
         if (database.enabled()) {
             loadBansFromDatabase();
         }
+        reindex();
     }
 
     /**
@@ -188,7 +203,52 @@ public final class Firewall {
 
     public Optional<Ban> findBan(InetAddress address) {
         long now = clock.getAsLong();
-        return bans.stream().filter(ban -> !ban.isExpired(now) && ban.matches(address)).findFirst();
+        AddressIndex current = index;
+        Ban exact = current.single().get(address);
+        if (exact != null && !exact.isExpired(now)) {
+            return Optional.of(exact);
+        }
+        for (Map.Entry<IpRange, Ban> entry : current.ranges()) {
+            if (!entry.getValue().isExpired(now) && entry.getKey().contains(address)) {
+                return Optional.of(entry.getValue());
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** Rebuilds the address index from {@link #bans}; called after each change. */
+    private synchronized void reindex() {
+        Map<InetAddress, Ban> single = new HashMap<>();
+        List<Map.Entry<IpRange, Ban>> ranges = new ArrayList<>();
+        for (Ban ban : bans) {
+            if (ban.type() != Type.ADDRESS) {
+                continue;
+            }
+            IpRange.parse(ban.target()).ifPresent(range -> {
+                if (range.prefix() == range.network().length * 8) {
+                    try {
+                        single.put(InetAddress.getByAddress(range.network()), ban);
+                    } catch (java.net.UnknownHostException e) {
+                        ranges.add(Map.entry(range, ban));
+                    }
+                } else {
+                    ranges.add(Map.entry(range, ban));
+                }
+            });
+        }
+        index = new AddressIndex(single, List.copyOf(ranges));
+    }
+
+    /** Waits for the bans being written in the background; called when Beacon stops. */
+    public void flush() {
+        writer.shutdown();
+        try {
+            if (!writer.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS)) {
+                LOGGER.warn("Some automatic bans were not saved in time");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     public Optional<Ban> findBan(String name, String xuid) {
@@ -225,9 +285,33 @@ public final class Firewall {
     public void apply(Ban ban) {
         bans.removeIf(existing -> existing.type() == ban.type() && existing.target().equalsIgnoreCase(ban.target()));
         bans.add(ban);
+        reindex();
+        if (ban.automatic()) {
+            // A flood bans many addresses from the network threads: the file and the database are written
+            // behind them, the file once for a burst of bans.
+            if (fileSavePending.compareAndSet(false, true)) {
+                submit(() -> {
+                    fileSavePending.set(false);
+                    save();
+                });
+            }
+            if (database.enabled()) {
+                submit(() -> store(ban));
+            }
+            return;
+        }
         save();
         if (database.enabled()) {
             store(ban);
+        }
+    }
+
+    private void submit(Runnable write) {
+        try {
+            writer.execute(write);
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            // Stopping: write it here rather than lose it.
+            write.run();
         }
     }
 
@@ -258,6 +342,7 @@ public final class Firewall {
             return false;
         }
         bans.removeAll(removed);
+        reindex();
         save();
         if (database.enabled()) {
             database.deleteAll("beacon_bans", removed.stream().map(Firewall::rowId).toList());
@@ -325,6 +410,7 @@ public final class Firewall {
         List<Ban> expired = bans.stream().filter(ban -> ban.isExpired(now)).toList();
         if (!expired.isEmpty()) {
             bans.removeAll(expired);
+            reindex();
             save();
             if (database.enabled()) {
                 database.deleteAll("beacon_bans", expired.stream().map(Firewall::rowId).toList());

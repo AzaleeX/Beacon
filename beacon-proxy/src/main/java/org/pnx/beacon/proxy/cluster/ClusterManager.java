@@ -59,6 +59,9 @@ public final class ClusterManager {
     private static final int MAX_LINE = 1024 * 1024;
     /** Messages waiting for a slow peer, at most; past it the link is reset rather than using memory. */
     private static final int OUTBOX_LIMIT = 10_000;
+    /** Connections from other proxies (and anyone reaching the port) open at once. */
+    static final int MAX_INBOUND = 64;
+    private final java.util.concurrent.atomic.AtomicInteger inboundCount = new java.util.concurrent.atomic.AtomicInteger();
 
     /** A player connected to another proxy. */
     public record RemotePlayer(String name, UUID uuid, String xuid, String server, String proxy) {
@@ -305,7 +308,21 @@ public final class ClusterManager {
         while (running) {
             try {
                 Socket socket = listener.accept();
-                Thread.ofVirtual().name("beacon-cluster-in").start(() -> inbound(socket));
+                if (inboundCount.incrementAndGet() > MAX_INBOUND) {
+                    // Each connection holds a thread until it proves the secret or times out: past the cap,
+                    // anyone could hold the port with idle sockets.
+                    inboundCount.decrementAndGet();
+                    LOGGER.warn("Refused a cluster connection from {}: {} already open", socket.getRemoteSocketAddress(), MAX_INBOUND);
+                    socket.close();
+                    continue;
+                }
+                Thread.ofVirtual().name("beacon-cluster-in").start(() -> {
+                    try {
+                        inbound(socket);
+                    } finally {
+                        inboundCount.decrementAndGet();
+                    }
+                });
             } catch (IOException e) {
                 if (running) {
                     LOGGER.warn("Cluster listener error: {}", e.getMessage());

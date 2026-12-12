@@ -623,6 +623,7 @@ public final class BeaconProxy implements ProxyServer {
             stopStep("shared data", dataStore::saveIfChanged);
             stopStep("accounts", accounts::saveIfChanged);
             stopStep("chat", chat::saveIfChanged);
+            stopStep("firewall", firewall::flush);
             stopStep("database", () -> {
                 if (database != null) {
                     database.close();
