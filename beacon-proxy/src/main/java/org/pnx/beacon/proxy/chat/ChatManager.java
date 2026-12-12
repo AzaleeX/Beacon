@@ -320,8 +320,9 @@ public final class ChatManager {
         long now = clock.getAsLong();
         Mute mute = new Mute(name, reason, by, now, duration == null ? 0 : now + duration.toMillis());
         mutes.put(key(name), mute);
+        // Written by the next tick (within a second), not here: /mute runs on the network thread of
+        // the staff member who typed it.
         dirty = true;
-        saveIfChanged();
         return mute;
     }
 
@@ -329,7 +330,6 @@ public final class ChatManager {
         boolean removed = mutes.remove(key(name)) != null;
         if (removed) {
             dirty = true;
-            saveIfChanged();
         }
         return removed;
     }

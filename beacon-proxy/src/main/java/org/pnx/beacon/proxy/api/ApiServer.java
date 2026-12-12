@@ -58,6 +58,9 @@ public final class ApiServer {
     private EventLoopGroup group;
     private Channel channel;
 
+    /** Bytes an event stream client may fall behind before it is dropped. */
+    static final long MAX_SOCKET_BACKLOG = 1024 * 1024;
+
     public ApiServer(BeaconProxy proxy, BeaconConfig.Api settings) {
         this.proxy = proxy;
         this.settings = settings;
@@ -145,7 +148,18 @@ public final class ApiServer {
         event.put("type", type);
         event.put("time", System.currentTimeMillis());
         event.put("data", data);
-        sockets.writeAndFlush(new TextWebSocketFrame(gson.toJson(event)));
+        String json = gson.toJson(event);
+        for (Channel socket : sockets) {
+            // A dashboard that stopped reading would make every event queue up for it without limit.
+            io.netty.channel.ChannelOutboundBuffer backlog = socket.unsafe().outboundBuffer();
+            if (backlog != null && backlog.totalPendingWriteBytes() > MAX_SOCKET_BACKLOG) {
+                LOGGER.warn("REST API: WebSocket client {} is not reading ({} KB waiting); closing it",
+                        socket.remoteAddress(), backlog.totalPendingWriteBytes() / 1024);
+                socket.close();
+                continue;
+            }
+            socket.writeAndFlush(new TextWebSocketFrame(json));
+        }
     }
 
     // ------------------------------------------------------------------ JSON views

@@ -90,8 +90,9 @@ public final class Firewall {
             Thread.ofPlatform().name("beacon-firewall-writer").daemon(true).factory());
     private final java.util.concurrent.atomic.AtomicBoolean fileSavePending = new java.util.concurrent.atomic.AtomicBoolean();
 
-    private record AddressIndex(Map<InetAddress, Ban> single, List<Map.Entry<IpRange, Ban>> ranges) {
-        static final AddressIndex EMPTY = new AddressIndex(Map.of(), List.of());
+    private record AddressIndex(Map<InetAddress, Ban> single, List<Map.Entry<IpRange, Ban>> ranges,
+                                List<Ban> players) {
+        static final AddressIndex EMPTY = new AddressIndex(Map.of(), List.of(), List.of());
     }
     private SqlDatabase database = SqlDatabase.disabled();
     private final Map<InetAddress, Deque<Long>> violations = new ConcurrentHashMap<>();
@@ -220,8 +221,10 @@ public final class Firewall {
     private synchronized void reindex() {
         Map<InetAddress, Ban> single = new HashMap<>();
         List<Map.Entry<IpRange, Ban>> ranges = new ArrayList<>();
+        List<Ban> players = new ArrayList<>();
         for (Ban ban : bans) {
             if (ban.type() != Type.ADDRESS) {
+                players.add(ban);
                 continue;
             }
             IpRange.parse(ban.target()).ifPresent(range -> {
@@ -236,24 +239,37 @@ public final class Firewall {
                 }
             });
         }
-        index = new AddressIndex(single, List.copyOf(ranges));
+        index = new AddressIndex(single, List.copyOf(ranges), List.copyOf(players));
     }
 
-    /** Waits for the bans being written in the background; called when Beacon stops. */
+    /** Waits for the changes already handed to the writer to be on disk (and in the database). */
     public void flush() {
-        writer.shutdown();
         try {
-            if (!writer.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS)) {
-                LOGGER.warn("Some automatic bans were not saved in time");
-            }
+            writer.submit(() -> { }).get(10, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            // Closed: every write since runs on the caller.
+        } catch (java.util.concurrent.TimeoutException | java.util.concurrent.ExecutionException e) {
+            LOGGER.warn("Some firewall changes were not saved in time");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
     }
 
+    /** Writes what is pending and stops the writer; called when Beacon stops. Later changes are written at once. */
+    public void close() {
+        flush();
+        writer.shutdown();
+    }
+
     public Optional<Ban> findBan(String name, String xuid) {
         long now = clock.getAsLong();
-        return bans.stream().filter(ban -> !ban.isExpired(now) && ban.matches(name, xuid)).findFirst();
+        // Only the player bans: a flood can leave thousands of address bans, none of which matter here.
+        for (Ban ban : index.players()) {
+            if (!ban.isExpired(now) && ban.matches(name, xuid)) {
+                return Optional.of(ban);
+            }
+        }
+        return Optional.empty();
     }
 
     /** Whether {@code address} is on the allow list (whitelist mode). */
@@ -286,23 +302,23 @@ public final class Firewall {
         bans.removeIf(existing -> existing.type() == ban.type() && existing.target().equalsIgnoreCase(ban.target()));
         bans.add(ban);
         reindex();
-        if (ban.automatic()) {
-            // A flood bans many addresses from the network threads: the file and the database are written
-            // behind them, the file once for a burst of bans.
-            if (fileSavePending.compareAndSet(false, true)) {
-                submit(() -> {
-                    fileSavePending.set(false);
-                    save();
-                });
-            }
-            if (database.enabled()) {
-                submit(() -> store(ban));
-            }
-            return;
-        }
-        save();
+        saveLater();
         if (database.enabled()) {
-            store(ban);
+            submit(() -> store(ban));
+        }
+    }
+
+    /**
+     * Writes the file behind the caller, once for a burst of changes. Bans come from the network threads
+     * (a flood, a /ban typed in game) and a file or database write there would freeze every player on it.
+     * One writer thread keeps the changes in order; {@link #flush()} waits for it on shutdown.
+     */
+    private void saveLater() {
+        if (fileSavePending.compareAndSet(false, true)) {
+            submit(() -> {
+                fileSavePending.set(false);
+                save();
+            });
         }
     }
 
@@ -343,9 +359,10 @@ public final class Firewall {
         }
         bans.removeAll(removed);
         reindex();
-        save();
+        saveLater();
         if (database.enabled()) {
-            database.deleteAll("beacon_bans", removed.stream().map(Firewall::rowId).toList());
+            List<String> rows = removed.stream().map(Firewall::rowId).toList();
+            submit(() -> database.deleteAll("beacon_bans", rows));
         }
         return true;
     }
@@ -361,14 +378,14 @@ public final class Firewall {
             return false;
         }
         allow.add(range);
-        save();
+        saveLater();
         return true;
     }
 
     public boolean disallow(IpRange range) {
         boolean removed = allow.remove(range);
         if (removed) {
-            save();
+            saveLater();
         }
         return removed;
     }
@@ -411,9 +428,10 @@ public final class Firewall {
         if (!expired.isEmpty()) {
             bans.removeAll(expired);
             reindex();
-            save();
+            saveLater();
             if (database.enabled()) {
-                database.deleteAll("beacon_bans", expired.stream().map(Firewall::rowId).toList());
+                List<String> rows = expired.stream().map(Firewall::rowId).toList();
+                submit(() -> database.deleteAll("beacon_bans", rows));
             }
         }
         long windowStart = now - settings.windowSeconds() * 1000L;

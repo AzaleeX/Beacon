@@ -24,6 +24,28 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class WorldTrackerTest {
 
     @Test
+    void entitiesNeverPileUp() {
+        WorldTracker tracker = new WorldTracker();
+        tracker.clientUniqueId = 1;
+        for (int i = 0; i < WorldTracker.MAX_ENTITIES + 500; i++) {
+            tracker.observe(addActor(100 + i));
+        }
+        long removals = tracker.clear().stream().filter(RemoveActorPacket.class::isInstance).count();
+        assertEquals(WorldTracker.MAX_ENTITIES, removals, "capped, the oldest forgotten");
+
+        tracker.observe(addActor(5));
+        org.cloudburstmc.protocol.bedrock.packet.ChangeDimensionPacket change =
+                new org.cloudburstmc.protocol.bedrock.packet.ChangeDimensionPacket();
+        change.setDimension(org.cloudburstmc.protocol.bedrock.data.payload.common.DimensionType.from(1));
+        change.setPosition(org.cloudburstmc.math.vector.Vector3f.ZERO);
+        tracker.observe(change);
+        tracker.observe(addActor(6));
+        List<Long> removed = tracker.clear().stream().filter(RemoveActorPacket.class::isInstance)
+                .map(packet -> ((RemoveActorPacket) packet).getTargetActorID()).toList();
+        assertEquals(List.of(6L), removed, "the client dropped the old dimension's entities itself");
+    }
+
+    @Test
     void clearTakesTheOldServersThingsOffTheScreen() {
         WorldTracker tracker = new WorldTracker();
         tracker.clientRuntimeId = 1;

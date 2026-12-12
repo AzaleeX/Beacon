@@ -42,6 +42,9 @@ final class WorldTracker {
             PlayerListPacket.class, BossEventPacket.class, SetDisplayObjectivePacket.class, RemoveObjectivePacket.class,
             MobEffectPacket.class, ChangeDimensionPacket.class);
 
+    /** More entities than any client shows at once: past it the oldest are forgotten. */
+    static final int MAX_ENTITIES = 16_384;
+
     private final Set<Long> entities = new LinkedHashSet<>();
     private final Set<UUID> listed = new LinkedHashSet<>();
     private final Set<Long> bossBars = new LinkedHashSet<>();
@@ -66,10 +69,10 @@ final class WorldTracker {
                 }
                 dimension = start.getSettings().getSpawnSettings().getDimension();
             }
-            case AddActorPacket add -> entities.add(add.getTargetActorID());
-            case AddPlayerPacket add -> entities.add(add.getTargetActorID());
-            case AddItemActorPacket add -> entities.add(add.getTargetActorID());
-            case AddPaintingPacket add -> entities.add(add.getTargetActorID());
+            case AddActorPacket add -> addEntity(add.getTargetActorID());
+            case AddPlayerPacket add -> addEntity(add.getTargetActorID());
+            case AddItemActorPacket add -> addEntity(add.getTargetActorID());
+            case AddPaintingPacket add -> addEntity(add.getTargetActorID());
             case RemoveActorPacket remove -> entities.remove(remove.getTargetActorID());
             case PlayerListPacket list -> {
                 for (PlayerListEntry entry : list.getEntries()) {
@@ -99,9 +102,23 @@ final class WorldTracker {
                     }
                 }
             }
-            case ChangeDimensionPacket change -> dimension = change.getDimension();
+            case ChangeDimensionPacket change -> {
+                dimension = change.getDimension();
+                // The client drops every entity of the old dimension by itself, often with no RemoveActor:
+                // kept, they would pile up for the whole session.
+                entities.clear();
+            }
             default -> {
             }
+        }
+    }
+
+    private void addEntity(long id) {
+        if (entities.add(id) && entities.size() > MAX_ENTITIES) {
+            // The oldest first: a server that never removes what it adds cannot grow this without end.
+            var oldest = entities.iterator();
+            oldest.next();
+            oldest.remove();
         }
     }
 

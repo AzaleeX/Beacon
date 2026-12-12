@@ -126,6 +126,7 @@ public final class BeaconProxy implements ProxyServer {
     private volatile BeaconConfig config;
     private volatile PermissionProvider permissionProvider;
     private volatile boolean restartRequested;
+    private DataDirectoryLock directoryLock;
     private ProtocolCodecs codecs;
     private NetworkTransport transport;
     private EventLoopGroup eventLoopGroup;
@@ -171,6 +172,9 @@ public final class BeaconProxy implements ProxyServer {
 
     /** Loads the config, plugins and opens the listener. Throws if the proxy cannot run. */
     public void start() throws ConfigException, IOException {
+        // Before anything is read: a second proxy on this folder would overwrite this one's files.
+        this.directoryLock = DataDirectoryLock.acquire(dataDirectory)
+                .orElseThrow(() -> new DataDirectoryLock.HeldException(dataDirectory));
         this.config = ConfigLoader.load(dataDirectory.resolve("config.yml"));
         ConsoleStyle.apply(config.console());
 
@@ -623,7 +627,7 @@ public final class BeaconProxy implements ProxyServer {
             stopStep("shared data", dataStore::saveIfChanged);
             stopStep("accounts", accounts::saveIfChanged);
             stopStep("chat", chat::saveIfChanged);
-            stopStep("firewall", firewall::flush);
+            stopStep("firewall", firewall::close);
             stopStep("database", () -> {
                 if (database != null) {
                     database.close();
@@ -644,6 +648,12 @@ public final class BeaconProxy implements ProxyServer {
                 }
             });
             stopStep("background tasks", blockingExecutor::shutdownNow);
+            // Last: everything is saved, a restarted proxy may take the folder now.
+            stopStep("data directory lock", () -> {
+                if (directoryLock != null) {
+                    directoryLock.close();
+                }
+            });
         } finally {
             // Whatever failed above, the launcher must not wait forever.
             LOGGER.info("Beacon stopped");

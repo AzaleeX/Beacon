@@ -21,6 +21,7 @@ First public release of Beacon: a Bedrock proxy built for PowerNukkitX, compatib
 server software, serving RakNet and NetherNet (WebRTC) players from one address.
 
 ### Added
+- Beacon refuses to start on a data directory another Beacon already uses (`.beacon.lock`, held by the OS and freed even after a crash): two proxies on one folder overwrote each other's bans, accounts and mutes.
 
 - Proxy core: one public address for several servers, `/server`, `/hub`, fallback servers, automatic
   return after a crash or restart, forced hosts and server groups balanced by player count or latency.
@@ -100,6 +101,11 @@ server software, serving RakNet and NetherNet (WebRTC) players from one address.
   Prometheus: `beacon_pending_logins`.
 
 ### Changed
+- Every firewall change (manual bans typed in game or sent by the API, unbans, allow list, expiry) is written in the background, in order and coalesced, never on a network thread; flushed on shutdown.
+- `/gmute` and `/gunmute` no longer write `chat.json` on the spot: the chat tick saves it within a second.
+- Player-ban lookups at login only look at player bans, not at every address ban a flood left.
+- WebSocket event clients of the REST API that stop reading are dropped past 1 MB waiting, instead of queueing without limit.
+- The world tracker forgets entities on a dimension change (the client drops them itself) and keeps at most 16 384, so long sessions no longer grow it.
 - The firewall indexes its bans: the check made on every connection no longer parses each ban, however many there are.
 - Automatic (flood) bans are written to disk and to the database in the background, coalesced, instead of on the network thread; they are flushed on shutdown.
 - The cluster port accepts at most 64 connections at a time.

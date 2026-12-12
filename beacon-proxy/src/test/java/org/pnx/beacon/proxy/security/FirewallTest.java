@@ -51,6 +51,7 @@ class FirewallTest {
         assertTrue(firewall.findBan("NewName", "2535400000000001").isPresent(), "the XUID follows a renamed player");
         assertFalse(firewall.findBan("Someone", "2535400000000002").isPresent());
 
+        firewall.flush();
         Firewall reloaded = new Firewall(file, now::get);
         reloaded.load();
         assertEquals(2, reloaded.bans().size());
@@ -138,6 +139,7 @@ class FirewallTest {
         assertTrue(firewall.isAllowed(InetAddress.getByName("172.20.1.1")));
         assertFalse(firewall.isAllowed(InetAddress.getByName("8.8.4.4")));
 
+        firewall.flush();
         Firewall reloaded = new Firewall(dir.resolve("firewall.json"));
         reloaded.load();
         assertEquals(1, reloaded.allowList().size());
@@ -153,6 +155,7 @@ class FirewallTest {
         seeded.banAddress(IpRange.parse("198.51.100.0/24").orElseThrow(), null, "stale", "Admin", false);
         seeded.banPlayer("OldBot", "2535400000000002", null, "stale", "Admin");
         seeded.allow(IpRange.parse("172.16.0.0/12").orElseThrow());
+        seeded.flush();
 
         // ...then the proxy switches to SQL: the file bans are imported once and become rows.
         SqlDatabase database = SqlDatabase.open(new BeaconConfig.Database("sqlite", "beacon-test.db",
@@ -168,15 +171,18 @@ class FirewallTest {
         // The database is the source of truth: a ban lifted elsewhere (its row deleted, the stale
         // JSON copy left behind) never comes back, and the file stops carrying the bans.
         firewall.unbanQuietly("OldBot");
+        firewall.flush();
         assertTrue(database.read("beacon_bans").keySet().stream().noneMatch(id -> id.contains("OldBot")));
         assertFalse(Files.readString(file).contains("OldBot"));
 
         Firewall staleFile = new Firewall(file);
         staleFile.banPlayer("OldBot", "2535400000000002", null, "resurrection attempt", "Admin");
+        staleFile.flush();
         firewall.load();
         assertEquals(1, firewall.bans().size(), "only the banned range, from the database");
         assertTrue(firewall.unban("198.51.100.0/24"));
         assertTrue(firewall.bans().isEmpty());
+        firewall.close();
         assertFalse(Files.readString(file).contains("198.51.100.0/24"));
         database.close();
     }

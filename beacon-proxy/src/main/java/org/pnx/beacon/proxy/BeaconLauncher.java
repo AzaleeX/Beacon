@@ -134,6 +134,8 @@ public final class BeaconLauncher {
         } catch (ConfigException e) {
             Log.LOGGER.error(e.getMessage());
             Log.LOGGER.error("Fix config.yml and start Beacon again.");
+        } catch (DataDirectoryLock.HeldException e) {
+            Log.LOGGER.error(e.getMessage());
         } catch (Throwable t) {
             if (isPortInUse(t) && proxy.config() != null) {
                 Log.LOGGER.error("Port {} (UDP) is already used by another program, maybe another Beacon or a server. "
