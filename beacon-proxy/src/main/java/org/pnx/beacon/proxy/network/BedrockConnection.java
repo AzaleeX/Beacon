@@ -133,6 +133,9 @@ public final class BedrockConnection extends ChannelInboundHandlerAdapter {
         this.helper.setEncodingSettings(EncodingSettings.UNLIMITED);
     }
 
+    /** Batches smaller than this go out uncompressed (protocol 649 and later); also what clients are told. */
+    public static final int COMPRESSION_THRESHOLD = 256;
+
     public void setCompression(PacketCompressionAlgorithm algorithm) {
         int rakVersion = channel instanceof RakChannel
                 ? channel.config().getOption(RakChannelOption.RAK_PROTOCOL_VERSION)
@@ -141,6 +144,9 @@ public final class BedrockConnection extends ChannelInboundHandlerAdapter {
         CompressionStrategy strategy = BedrockChannelInitializer.getCompression(algorithm, rakVersion, false);
         if (maxBatchBytes > 0) {
             strategy = new LargeBatchCompression(strategy, rakVersion >= 10, maxBatchBytes);
+        }
+        if (prefixed) {
+            strategy = new SmallBatchBypass(strategy, COMPRESSION_THRESHOLD);
         }
         channel.pipeline().replace(CompressionCodec.NAME, CompressionCodec.NAME, new CompressionCodec(strategy, prefixed));
     }

@@ -101,6 +101,7 @@ server software, serving RakNet and NetherNet (WebRTC) players from one address.
   Prometheus: `beacon_pending_logins`.
 
 ### Changed
+- Batches under 256 bytes go out uncompressed (protocol 649 and later), to players and to servers alike, and clients are told the same threshold: movement, entity updates and the like no longer cost a deflate (and an inflate) each.
 - Every firewall change (manual bans typed in game or sent by the API, unbans, allow list, expiry) is written in the background, in order and coalesced, never on a network thread; flushed on shutdown.
 - `/gmute` and `/gunmute` no longer write `chat.json` on the spot: the chat tick saves it within a second.
 - Player-ban lookups at login only look at player bans, not at every address ban a flood left.
@@ -143,6 +144,7 @@ server software, serving RakNet and NetherNet (WebRTC) players from one address.
 - Automatic chat announcements (`chat.announcements`): an existing section is reported as ignored.
 
 ### Fixed
+- A second Beacon started on a folder in use now prints one line and exits, instead of a Log4j error about `logs/latest.log` first.
 - `DELETE /api/bans/{target}` could not lift a range ban such as `192.168.1.0/24` (the slash split the path).
 
 - `/pinfo` showed the NetherNet signaling URL (`http://host:19132:19132`) as the joined address.

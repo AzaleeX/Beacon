@@ -63,6 +63,8 @@ class FirewallTest {
         assertTrue(reloaded.unban("GRIEFER"));
         assertFalse(reloaded.unban("GRIEFER"));
         assertTrue(reloaded.bans().isEmpty());
+        firewall.close();
+        reloaded.close();
     }
 
     @Test
@@ -85,6 +87,7 @@ class FirewallTest {
             assertTrue(firewall.recordViolation(loopback, AUTO_BAN).isEmpty(), "loopback is never banned automatically");
         }
         assertTrue(firewall.recordViolation(address, new BeaconConfig.Firewall(false, 1, 60, 600, false)).isEmpty());
+        firewall.close();
     }
 
     @Test
@@ -112,6 +115,7 @@ class FirewallTest {
         now.addAndGet(61_000);
         assertFalse(firewall.findBan(InetAddress.getByName("10.1.0.1")).isPresent(), "expired bans no longer match");
         assertTrue(firewall.findBan(InetAddress.getByName("203.0.113.1")).isPresent(), "permanent ones still do");
+        firewall.close();
     }
 
     @Test
@@ -128,6 +132,7 @@ class FirewallTest {
         Firewall reloaded = new Firewall(file, now::get);
         reloaded.load();
         assertTrue(reloaded.findBan(address).isPresent(), "written once the writer is done");
+        firewall.close();
     }
 
     @Test
@@ -145,6 +150,8 @@ class FirewallTest {
         assertEquals(1, reloaded.allowList().size());
         assertTrue(reloaded.disallow(office));
         assertFalse(reloaded.isAllowed(InetAddress.getByName("172.20.1.1")));
+        firewall.close();
+        reloaded.close();
     }
 
     @Test

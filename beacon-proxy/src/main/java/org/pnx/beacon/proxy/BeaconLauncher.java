@@ -70,6 +70,13 @@ public final class BeaconLauncher {
             System.setProperty("io.netty.leakDetection.level", "disabled");
         }
         Path dataDirectory = Path.of("");
+        // Checked before Log4j starts: its startup would try to roll logs/latest.log, which the running
+        // Beacon holds open, and print an error before ours. The proxy takes the lock for real later.
+        if (isDirectoryInUse(dataDirectory)) {
+            System.err.println(new DataDirectoryLock.HeldException(dataDirectory).getMessage());
+            System.exit(1);
+            return;
+        }
         warnIfRunFromBuildOutput();
         boolean forced = args.length > 0 && (args[0].equalsIgnoreCase("--wizard")
                 || args[0].equalsIgnoreCase("--setup"));
@@ -122,6 +129,17 @@ public final class BeaconLauncher {
             }
         } catch (Exception ignored) {
             // Not from a jar file: nothing to warn about.
+        }
+    }
+
+    private static boolean isDirectoryInUse(Path dataDirectory) {
+        try {
+            java.util.Optional<DataDirectoryLock> probe = DataDirectoryLock.acquire(dataDirectory);
+            probe.ifPresent(DataDirectoryLock::close);
+            return probe.isEmpty();
+        } catch (java.io.IOException e) {
+            // Unreadable folder: the proxy's own attempt reports it with the details.
+            return false;
         }
     }
 

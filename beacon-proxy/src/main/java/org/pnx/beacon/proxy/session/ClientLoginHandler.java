@@ -126,7 +126,9 @@ public final class ClientLoginHandler implements PacketHandler {
         client.setCodecs(codecs.full(), codecs.playerInbound());
 
         NetworkSettingsPacket settings = new NetworkSettingsPacket();
-        settings.setCompressionThreshold(1);
+        // Clients whose batches name their algorithm send small ones uncompressed, as Beacon does back.
+        settings.setCompressionThreshold(codecs.full().getProtocolVersion() >= 649
+                ? org.pnx.beacon.proxy.network.BedrockConnection.COMPRESSION_THRESHOLD : 1);
         settings.setCompressionAlgorithm(proxy.config().compression());
         client.sendImmediately(settings);
         client.setCompression(proxy.config().compression());
