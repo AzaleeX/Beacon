@@ -38,7 +38,7 @@ class CommandTreeTest {
 
         AvailableCommandsPacket packet = new AvailableCommandsPacket();
         packet.getCommands().add(serverCommand("list"));
-        packet.getCommands().add(serverCommand("server"));
+        packet.getCommands().add(serverCommand("hub"));
 
         List<String> allowed = List.of("beacon.command.server", "beacon.command.hub", "beacon.command.send");
         CommandTree.inject(packet, commands.entries(), command -> allowed.contains(command.permission()),
@@ -57,11 +57,9 @@ class CommandTreeTest {
                 .collect(Collectors.toMap(CommandData::getName, Function.identity()));
         assertTrue(byName.containsKey("list"), "server commands stay");
         assertFalse(byName.containsKey("end"), "commands the player cannot use are not shown");
-        assertEquals("Beacon command", byName.get("server").getDescription(), "the proxy's /server replaces the server's");
-        assertEquals(1, received.getCommands().stream().filter(data -> data.getName().equals("server")).count());
-
-        assertTrue(byName.get("hub").getAliases().getValues().containsKey("lobby"));
-        assertEquals(0, byName.get("hub").getOverloads()[0].getOverloads().length);
+        assertEquals("Beacon command", byName.get("server").getDescription());
+        assertEquals("PNX command", byName.get("hub").getDescription(), "the server's /hub is left as it is");
+        assertEquals(1, received.getCommands().stream().filter(data -> data.getName().equals("hub")).count());
 
         CommandParamData target = byName.get("server").getOverloads()[0].getOverloads()[0];
         assertTrue(target.isOptional());
@@ -110,5 +108,43 @@ class CommandTreeTest {
                 return usage;
             }
         };
+    }
+
+    @Test
+    void theServersCommandsAreNeverChangedAndNoLabelIsClaimedTwice() {
+        java.util.Map<String, java.util.Set<org.cloudburstmc.protocol.bedrock.data.command.CommandEnumConstraint>> aliases =
+                new java.util.LinkedHashMap<>();
+        for (String alias : List.of("w", "tell", "msg")) {
+            aliases.put(alias, EnumSet.noneOf(org.cloudburstmc.protocol.bedrock.data.command.CommandEnumConstraint.class));
+        }
+        CommandData tell = new CommandData("tell", "Sends a private message", EnumSet.noneOf(CommandData.Flag.class),
+                CommandPermissionLevel.ANY, new org.cloudburstmc.protocol.bedrock.data.command.CommandEnumData("tellAliases", aliases, false),
+                List.of(), new CommandOverloadData[0]);
+        CommandData banlist = serverCommand("banlist");
+        AvailableCommandsPacket packet = new AvailableCommandsPacket();
+        packet.getCommands().add(tell);
+        packet.getCommands().add(banlist);
+        CommandManagerImpl commands = new CommandManagerImpl(() -> "no");
+        commands.register(null, "msg", command(null, "/msg <player> <message>"));
+        commands.register(null, "help", command(null, "/help"));
+        commands.register(null, "banlist", command(null, "/banlist"));
+        commands.register(null, "uptime", command(null, "/uptime"));
+        CommandTree.inject(packet, commands.entries(), command -> true, List.of("lobby"));
+
+        // PowerNukkitX's /tell (which /msg is an alias of) and /banlist stay exactly as sent, and /help, which
+        // the client runs itself, is never declared: either made the client drop the whole command list.
+        assertTrue(packet.getCommands().get(0) == tell && packet.getCommands().get(1) == banlist);
+        assertEquals(List.of("tell", "banlist", "uptime"), packet.getCommands().stream().map(CommandData::getName).toList());
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (CommandData data : packet.getCommands()) {
+            java.util.Set<String> labels = new java.util.HashSet<>();
+            labels.add(data.getName());
+            if (data.getAliases() != null) {
+                labels.addAll(data.getAliases().getValues().keySet());
+            }
+            for (String label : labels) {
+                assertTrue(seen.add(label), "/" + label + " is claimed twice");
+            }
+        }
     }
 }

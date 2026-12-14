@@ -271,6 +271,16 @@ public final class LinkServer implements Messenger {
                     ctx.close();
                 }
             }, HANDSHAKE_SECONDS, java.util.concurrent.TimeUnit.SECONDS);
+            // A pairing request keeps the connection past the first deadline, but never past its own
+            // lifetime: expired, denied or not, a connection still without the secret then goes.
+            ctx.executor().schedule(() -> {
+                if (server == null && ctx.channel().isActive()) {
+                    REFUSALS.warn(LOGGER, "Beacon link: {} still has not proved the secret; closing it",
+                            ctx.channel().remoteAddress());
+                    ctx.close();
+                }
+            }, PairingManager.PENDING_LIFETIME_MILLIS + HANDSHAKE_SECONDS * 1000L,
+                    java.util.concurrent.TimeUnit.MILLISECONDS);
         }
 
         void send(JsonObject message) {

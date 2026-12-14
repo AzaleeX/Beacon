@@ -41,7 +41,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class PairingManager {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("Beacon");
-    private static final long PENDING_LIFETIME_MILLIS = 30_000;
+    static final long PENDING_LIFETIME_MILLIS = 30_000;
 
     private final BeaconProxy proxy;
     private final Path file;

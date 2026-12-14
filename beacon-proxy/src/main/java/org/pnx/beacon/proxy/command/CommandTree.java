@@ -26,7 +26,8 @@ import java.util.function.Predicate;
  * <p>
  * The game only suggests, completes and documents commands that appear in that list, and the list comes
  * from the server, which knows nothing about the proxy. Each proxy command the player may use is added
- * (replacing a server command of the same name, since the proxy runs it first), with parameters read
+ * unless the server already answers to one of its labels (the server's commands are never changed), with
+ * parameters read
  * from its usage string: {@code <required>} and {@code [optional]}; a parameter naming a server
  * completes with the server names, one naming a player completes with player names, anything else
  * takes the rest of the line.
@@ -49,21 +50,38 @@ public final class CommandTree {
         servers.forEach(server -> serverValues.put(server, EnumSet.noneOf(CommandEnumConstraint.class)));
         CommandEnumData serverEnum = new CommandEnumData(SERVER_ENUM, serverValues, true);
 
+        // One bad entry makes the client drop the whole list: no command was suggested any more, the
+        // server's included. That happened with a /help in it (the client runs /help itself, which is why
+        // PowerNukkitX never sends its own) and with a label claimed twice (/msg is also an alias of
+        // PowerNukkitX's /tell). So the server's commands are left exactly as sent, and a proxy command whose
+        // label the client or the server already uses is not listed: it still runs (the proxy sees commands
+        // first), with the server's syntax shown, if any.
+        Set<String> taken = serverLabels(packet);
+        taken.addAll(CLIENT_LABELS);
         List<CommandData> added = new ArrayList<>();
-        Set<String> labels = new HashSet<>();
         for (CommandManagerImpl.Entry entry : commands) {
-            if (!canUse.test(entry.command())) {
+            if (!canUse.test(entry.command()) || taken.contains(entry.name())
+                    || entry.aliases().stream().anyMatch(taken::contains)) {
                 continue;
             }
-            labels.add(entry.name());
-            labels.addAll(entry.aliases());
             added.add(toData(entry, serverEnum));
         }
-        if (added.isEmpty()) {
-            return;
-        }
-        packet.getCommands().removeIf(data -> labels.contains(data.getName().toLowerCase(Locale.ROOT)));
         packet.getCommands().addAll(added);
+    }
+
+    /** Labels the client handles itself; a command list declaring one is rejected whole. */
+    static final Set<String> CLIENT_LABELS = Set.of("help", "?");
+
+    /** Every name and alias the server's commands answer to, in lower case. */
+    static Set<String> serverLabels(AvailableCommandsPacket packet) {
+        Set<String> labels = new HashSet<>();
+        for (CommandData data : packet.getCommands()) {
+            labels.add(data.getName().toLowerCase(Locale.ROOT));
+            if (data.getAliases() != null) {
+                data.getAliases().getValues().keySet().forEach(alias -> labels.add(alias.toLowerCase(Locale.ROOT)));
+            }
+        }
+        return labels;
     }
 
     private static CommandData toData(CommandManagerImpl.Entry entry, CommandEnumData serverEnum) {
