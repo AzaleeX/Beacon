@@ -222,6 +222,7 @@ public final class BeaconProxy implements ProxyServer {
         chat.start();
         shield.load(config.shield(), blockingExecutor);
         BuiltinCommands.register(this, commands);
+        commands.onlinePlayers(players::values);
 
         plugins.loadAll(dataDirectory.resolve("plugins"));
         plugins.enableAll();
@@ -508,40 +509,61 @@ public final class BeaconProxy implements ProxyServer {
     private final Set<String> checking = ConcurrentHashMap.newKeySet();
 
     private void checkServers() {
-        Duration timeout = Duration.ofMillis(config.healthCheck().timeoutMillis());
         for (BackendServerImpl server : servers.all()) {
-            // One check at a time per server: with a timeout longer than the interval they piled up, and an
-            // old answer arriving last overwrote a newer one.
-            if (!checking.add(server.getName())) {
-                continue;
-            }
-            pinger.ping(server.getInfo(), timeout).whenComplete((status, error) -> checking.remove(server.getName()))
-                    .thenAccept(status -> {
-                ServerStatus previous = server.getStatus();
-                if (!server.applyCheck(status, MISSED_PINGS_BEFORE_OFFLINE)) {
-                    LOGGER.debug("Server {} missed a health check; still counted online", server.getName());
-                    return;
-                }
-                if (previous.state() != status.state()) {
-                    publish("server_status", Map.of("server", server.getName(),
-                            "state", status.state().name().toLowerCase(), "latency", status.latencyMillis()));
-                    if (status.state() == ServerStatus.State.ONLINE) {
-                        LOGGER.info("Server {} is online ({} ms)", server.getName(), status.latencyMillis());
-                    } else if (status.state() == ServerStatus.State.OFFLINE
-                            && previous.state() == ServerStatus.State.UNKNOWN) {
-                        // First check: usually a server not started yet or a wrong address, say where to look.
-                        LOGGER.warn("Server {} is not answering on {} ({}). Start it, or fix servers.{}.address in "
-                                        + "config.yml; Beacon keeps checking.", server.getName(),
-                                server.getInfo().address(), server.getInfo().transport().configName(), server.getName());
-                    } else if (status.state() == ServerStatus.State.OFFLINE) {
-                        LOGGER.warn("Server {} is not answering ({})", server.getName(), server.getInfo().address());
-                    }
-                    if (status.state() == ServerStatus.State.OFFLINE) {
-                        suggestTransport(server, timeout);
-                    }
-                }
-            });
+            checkServer(server);
         }
+    }
+
+    /**
+     * Checks a server now rather than at the next interval: called when it links, since a server that links
+     * has just started. Players waiting to go back to it (and queues) no longer wait out the interval.
+     */
+    public void checkServerSoon(BackendServerImpl server) {
+        if (!config.healthCheck().enabled() || server.getStatus().state() == ServerStatus.State.ONLINE) {
+            return;
+        }
+        checkServer(server);
+        // The link may come up a moment before the game port opens: look once more shortly after.
+        scheduler.runLater(null, () -> {
+            if (server.getStatus().state() != ServerStatus.State.ONLINE) {
+                checkServer(server);
+            }
+        }, Duration.ofSeconds(2));
+    }
+
+    private void checkServer(BackendServerImpl server) {
+        Duration timeout = Duration.ofMillis(config.healthCheck().timeoutMillis());
+        // One check at a time per server: with a timeout longer than the interval they piled up, and an
+        // old answer arriving last overwrote a newer one.
+        if (!checking.add(server.getName())) {
+            return;
+        }
+        pinger.ping(server.getInfo(), timeout).whenComplete((status, error) -> checking.remove(server.getName()))
+                .thenAccept(status -> {
+            ServerStatus previous = server.getStatus();
+            if (!server.applyCheck(status, MISSED_PINGS_BEFORE_OFFLINE)) {
+                LOGGER.debug("Server {} missed a health check; still counted online", server.getName());
+                return;
+            }
+            if (previous.state() != status.state()) {
+                publish("server_status", Map.of("server", server.getName(),
+                        "state", status.state().name().toLowerCase(), "latency", status.latencyMillis()));
+                if (status.state() == ServerStatus.State.ONLINE) {
+                    LOGGER.info("Server {} is online ({} ms)", server.getName(), status.latencyMillis());
+                } else if (status.state() == ServerStatus.State.OFFLINE
+                        && previous.state() == ServerStatus.State.UNKNOWN) {
+                    // First check: usually a server not started yet or a wrong address, say where to look.
+                    LOGGER.warn("Server {} is not answering on {} ({}). Start it, or fix servers.{}.address in "
+                                    + "config.yml; Beacon keeps checking.", server.getName(),
+                            server.getInfo().address(), server.getInfo().transport().configName(), server.getName());
+                } else if (status.state() == ServerStatus.State.OFFLINE) {
+                    LOGGER.warn("Server {} is not answering ({})", server.getName(), server.getInfo().address());
+                }
+                if (status.state() == ServerStatus.State.OFFLINE) {
+                    suggestTransport(server, timeout);
+                }
+            }
+        });
     }
 
     /**

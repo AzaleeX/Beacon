@@ -82,6 +82,9 @@ final class ModerationCommands {
                 if (parsed.isPresent()) {
                     duration = parsed.get();
                     reasonStart = 2;
+                } else if (Durations.looksLikeDuration(args[1])) {
+                    source.sendMessage("§c" + args[1] + " is not a duration. Use 30m, 12h, 7d, 1h30m or perm.");
+                    return;
                 }
             }
         }
@@ -109,6 +112,9 @@ final class ModerationCommands {
                 if (parsed.isPresent()) {
                     duration = parsed.get();
                     reasonStart = 2;
+                } else if (Durations.looksLikeDuration(args[1])) {
+                    source.sendMessage("§c" + args[1] + " is not a duration. Use 30m, 12h, 7d, 1h30m or perm.");
+                    return;
                 }
             }
         }

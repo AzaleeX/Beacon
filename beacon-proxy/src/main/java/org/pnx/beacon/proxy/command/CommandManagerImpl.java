@@ -32,6 +32,8 @@ public final class CommandManagerImpl implements CommandManager {
     private volatile Map<String, Registration> lookup = Map.of();
     private volatile List<Entry> entries = List.of();
     private final Supplier<String> noPermissionMessage;
+    /** Players online on this proxy, for the target selectors of player arguments. */
+    private volatile Supplier<java.util.Collection<? extends org.pnx.beacon.api.player.Player>> online = List::of;
 
     public CommandManagerImpl(Supplier<String> noPermissionMessage) {
         this.noPermissionMessage = noPermissionMessage;
@@ -112,6 +114,11 @@ public final class CommandManagerImpl implements CommandManager {
         return entries;
     }
 
+    /** Where {@code @a}, {@code @e} and {@code @r} find the online players. */
+    public void onlinePlayers(Supplier<java.util.Collection<? extends org.pnx.beacon.api.player.Player>> online) {
+        this.online = Objects.requireNonNull(online);
+    }
+
     @Override
     public boolean execute(CommandSource source, String commandLine) {
         String line = commandLine.trim();
@@ -132,7 +139,15 @@ public final class CommandManagerImpl implements CommandManager {
             return true;
         }
         try {
-            command.get().execute(source, Arrays.copyOfRange(parts, 1, parts.length));
+            String[] args = Arrays.copyOfRange(parts, 1, parts.length);
+            if (source instanceof org.pnx.beacon.api.player.Player player && line.indexOf('@') >= 0) {
+                for (String[] run : Selectors.expand(command.get().usage(), args, player, online.get(),
+                        java.util.concurrent.ThreadLocalRandom.current())) {
+                    command.get().execute(source, run);
+                }
+            } else {
+                command.get().execute(source, args);
+            }
         } catch (Throwable t) {
             LOGGER.error("Command '{}' run by {} failed", line, source.getName(), t);
             source.sendMessage("§cAn internal error occurred while running this command.");

@@ -168,6 +168,7 @@ public final class BeaconLink {
                 BufferedReader reader = new BufferedReader(new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8));
                 Writer out = new OutputStreamWriter(connection.getOutputStream(), StandardCharsets.UTF_8);
                 outbox.clear(); // Nothing stale from a previous link.
+                pendingNonce = null; // No challenge on this connection yet: health waits for it.
                 writer = out;
                 sender = Thread.ofVirtual().name("beacon-link-out").start(() -> sendLoop(out));
                 String line;
@@ -276,6 +277,7 @@ public final class BeaconLink {
                     });
                 }
                 plugin.getLogger().info("Linked to the proxy as " + linkedAs);
+                watchHeartbeat(json);
                 reportHealth();
                 return true;
             }
@@ -328,6 +330,9 @@ public final class BeaconLink {
                     });
                 }
             }
+            case "ping" -> {
+                // The proxy is alive; reading it is enough to reset the read timeout.
+            }
             default -> {
                 // Messages of a newer proxy are ignored.
             }
@@ -363,7 +368,11 @@ public final class BeaconLink {
 
     private void reportHealth() {
         // Also sent before the proxy welcomes this server: while a pairing request is in the hands of
-        // its operator, this is what keeps the link connection from going idle and being closed.
+        // its operator, this is what keeps the link connection from going idle and being closed. Never
+        // before the proxy's challenge, though: a report must not reach it ahead of the hello.
+        if (linkedAs == null && pendingNonce == null) {
+            return;
+        }
         try {
             Server server = Server.getInstance();
             Runtime runtime = Runtime.getRuntime();
@@ -378,7 +387,30 @@ public final class BeaconLink {
         } catch (RuntimeException e) {
             plugin.getLogger().warning("Cannot report the server's health", e);
         }
-    }    /** Queues a message for Beacon; false when the link is down (or Beacon fell too far behind). */
+    }
+
+    /**
+     * A proxy that announces a heartbeat sends something every few seconds: a link silent for four beats is
+     * dead (the proxy's host vanished without closing it), and reading it times out so this server
+     * reconnects. Older proxies send nothing while idle, so no timeout applies to them.
+     */
+    private void watchHeartbeat(JsonObject welcome) {
+        JsonElement beat = welcome.get("heartbeat");
+        Socket current = socket;
+        if (beat == null || !beat.isJsonPrimitive() || current == null) {
+            return;
+        }
+        try {
+            int seconds = beat.getAsInt();
+            if (seconds > 0) {
+                current.setSoTimeout((int) Math.min(Integer.MAX_VALUE, TimeUnit.SECONDS.toMillis(seconds * 4L)));
+            }
+        } catch (NumberFormatException | java.net.SocketException e) {
+            // Not a number, or the socket just closed: the link goes on as before.
+        }
+    }
+
+    /** Queues a message for Beacon; false when the link is down (or Beacon fell too far behind). */
     private boolean write(JsonObject message) {
         if (writer == null) {
             return false;

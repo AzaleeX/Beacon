@@ -619,7 +619,7 @@ messages and permissions. **Restart required** for: `listener`, `nethernet`, `ne
 | `kick-message` | | Message for players that try to connect directly. |
 | `hide-switch-messages` | `true` | No "joined/left the game" when a player only switches servers inside the network. |
 | `link.enabled` | `true` | Direct connection with Beacon (health, messages, data, commands). |
-| `link.address` | `127.0.0.1:19300` | Address of Beacon's `link` port. |
+| `link.address` | `127.0.0.1:19300` | Address of Beacon's `link` port. The link has a heartbeat: silent for 20 s, it is dropped and opened again. |
 | `link.server-name` | `""` | Name of this server in Beacon; empty = found from the port. |
 
 > There is nothing to change about `xbox-auth` in `pnx.yml`: Beacon-PNX handles accepting connections
@@ -644,6 +644,17 @@ suggestions as you type `/`, descriptions, arguments, and the server list propos
 not use) is forwarded to the PNX server. Plugin commands appear too, with arguments derived from
 their `usage()` (`<required>`, `[optional]`; an argument named `server` proposes the servers, a
 `player` argument proposes the players).
+
+- **Selectors** work in player arguments, as the client proposes them: `@s`, `@p` and `@n` are you,
+  `@r` a random online player, `@a` and `@e` every online player (`/send @a games` sends everyone;
+  a command without an `all` choice runs once per player).
+- In game, **`/help`** is the client's own help: it lists Beacon's commands with the server's. Beacon's
+  `help` command is for the console and the REST API.
+- A Beacon command whose name or alias the server already uses (`/msg`, an alias of PowerNukkitX's
+  `/tell`; a plugin's `/banlist`) still runs through Beacon, but the client shows the server's syntax
+  for it: Beacon never declares a label twice, which would make the client drop every suggestion.
+- A duration that starts with a digit but is not one (`30minutes`) is refused by `/gban` and `/gmute`,
+  rather than read as the start of the reason (which used to ban or mute for good).
 
 | Command | Permission | Effect |
 |---|---|---|
@@ -840,9 +851,9 @@ clients of `/api/events` are kept).
 | GET | `/api/servers` | servers: status, latency, players, full or not, maintenance, groups |
 | POST | `/api/players/{name}/title` | `{"title": "...", "subtitle": "..."}` |
 | POST | `/api/broadcast` | `{"message": "..."}` and/or `{"title": "...", "subtitle": "..."}` |
-| GET / POST | `/api/mutes` | list / `{"player": "Griefer", "duration": "30m", "reason": "..."}` |
+| GET / POST | `/api/mutes` | list / `{"player": "Griefer", "duration": "30m", "reason": "..."}` (no `duration` or `perm` = permanent) |
 | DELETE | `/api/mutes/{name}` | lift a mute |
-| POST | `/api/maintenance` | `{"enabled": true, "server": "survival", "delay": "5m"}` (no `server` = network) |
+| POST | `/api/maintenance` | `{"enabled": true, "server": "survival", "delay": "5m"}` (no `server` = network; `enabled` must be `true` or `false`) |
 | GET / POST | `/api/bans` | list / `{"target": "Griefer", "duration": "7d", "reason": "..."}` |
 | DELETE | `/api/bans/{target}` | lift a ban |
 | POST | `/api/command` | `{"command": "glist"}`: run a command, returns its output |

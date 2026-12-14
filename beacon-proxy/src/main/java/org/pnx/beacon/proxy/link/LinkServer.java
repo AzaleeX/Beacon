@@ -66,6 +66,12 @@ public final class LinkServer implements Messenger {
     /** A server reports every 2 s; silence for this long means the link is dead. */
     private static final int IDLE_SECONDS = 15;
     /**
+     * How often the proxy says it is alive to a linked server. Beacon-PNX gives up on a link that stays
+     * silent for four beats: without it, a proxy host that vanished without closing the connection (power
+     * cut, network split) kept the server waiting on a dead socket for minutes, until TCP gave up.
+     */
+    static final int HEARTBEAT_SECONDS = 5;
+    /**
      * Time a connection has to prove the secret or file a pairing request. Without it, one that keeps sending
      * something would hold its unverified slot for ever, the idle timeout never firing.
      */
@@ -328,6 +334,11 @@ public final class LinkServer implements Messenger {
                 } else if ("pairing".equals(type)) {
                     pairing.handle(this, string(json, "name"), (int) number(json, "port"),
                             string(json, "software"));
+                } else if ("health".equals(type)) {
+                    // Beacon-PNX reports its health from the moment it connects: a report that overtakes the
+                    // hello (the proxy was slow to send its challenge) or arrives while a pairing request
+                    // waits for its operator is ignored. It used to refuse the link, which then came back
+                    // a few seconds later. The handshake deadline still applies.
                 } else {
                     refuse("say hello first");
                 }
@@ -384,11 +395,19 @@ public final class LinkServer implements Messenger {
             welcome.addProperty("server", server.getName());
             welcome.addProperty("proxy", "Beacon " + proxy.getVersion());
             welcome.add("data", gson.toJsonTree(data.entries("")));
+            welcome.addProperty("heartbeat", HEARTBEAT_SECONDS);
             send(welcome);
+            io.netty.util.concurrent.ScheduledFuture<?> beat = ctx.executor().scheduleAtFixedRate(() -> {
+                if (server != null) {
+                    send(message("ping"));
+                }
+            }, HEARTBEAT_SECONDS, HEARTBEAT_SECONDS, java.util.concurrent.TimeUnit.SECONDS);
+            ctx.channel().closeFuture().addListener(closed -> beat.cancel(false));
             LOGGER.info("Server {} is linked ({}){}", server.getName(), ctx.channel().remoteAddress(),
                     server.software() == null ? "" : ", running " + server.software());
             warnAboutMixedBuilds();
             proxy.publish("server_link", Map.of("server", server.getName(), "linked", true));
+            proxy.checkServerSoon(server);
         }
 
         private Optional<BackendServerImpl> byPort(int port) {

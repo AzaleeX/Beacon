@@ -101,6 +101,8 @@ server software, serving RakNet and NetherNet (WebRTC) players from one address.
   Prometheus: `beacon_pending_logins`.
 
 ### Changed
+- A server that links is checked at once (and again 2 s later if it is not up yet) instead of at the next health check: players waiting to go back to it after a restart, and its queue, no longer wait out the interval.
+- The Beacon Link has a heartbeat: the proxy sends a `ping` every 5 s, and Beacon-PNX drops a link that stays silent for 20 s and reconnects. A proxy host that vanished without closing the connection (power cut, network split) used to leave the server on a dead link until TCP gave up, minutes later. Older Beacon-PNX builds ignore the ping; with an older proxy, Beacon-PNX applies no timeout.
 - Queues: the lines of all servers are built in one pass each second, instead of one pass over every waiting player per server.
 - Entity id swapping after a fast switch reads each movement packet in one pass over its bytes, without a bounds and reference-count check per byte.
 - Server, command and player lookups no longer lock: the server list and the command table are published as snapshots rebuilt on each (rare) change, and every login finds an older session of the same player through an XUID index instead of scanning every player.
@@ -161,6 +163,10 @@ server software, serving RakNet and NetherNet (WebRTC) players from one address.
 - Automatic chat announcements (`chat.announcements`): an existing section is reported as ignored.
 
 ### Fixed
+- Selectors in Beacon commands: the client offers `@s @p @r @a @e @n` for a player argument, but `/find @s`, `/pinfo @p` or `/send @a games` answered "No player named @s is online". `@s`, `@p` and `@n` now mean the player who runs the command, `@r` a random online player, and `@a`/`@e` every online player: the argument's `all` choice where it has one (`/send @a games`), otherwise the command runs once per player.
+- `/gban` and `/gmute` read a mistyped duration (`30minutes`, `0m`) as the start of the reason, and banned or muted for good: a word that starts with a digit but is not a duration is now refused with the right format.
+- REST API: `POST /api/mutes` with a duration it could not read muted for good (it is now refused, like bans); `POST /api/maintenance` read anything but `true` as `false` (`"enabled": "yes"` lifted the maintenance) and an unreadable `delay` as no delay; a body that is valid JSON but not an object (`[]`, a bare word) was read as empty. All are now answered with `400` and what was expected.
+- Beacon-PNX sent its health report from the moment it connected: when the proxy's challenge came late, the report reached the proxy before the hello and the link was refused ("say hello first"), then came back a few seconds later. Beacon-PNX now waits for the challenge, and the proxy ignores a health report that comes before the hello (as from an older Beacon-PNX, or while a pairing request waits for its operator).
 - A scheduled task that the worker pool refused (Beacon stopping) ended its repetition for good, stuck as running, and a refused delayed task stayed listed: both are now handled.
 - A background save that failed only reached the thread's default handler, outside Beacon's log: it is now logged with the store's name, and the next change saves again.
 - Health checks no longer pile up when a check takes longer than the interval: one check at a time per server, so an old answer can no longer overwrite a newer one.

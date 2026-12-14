@@ -105,7 +105,12 @@ final class ApiHandler extends SimpleChannelInboundHandler<Object> {
         try {
             String content = request.content().toString(StandardCharsets.UTF_8);
             JsonElement parsed = content.isBlank() ? new JsonObject() : JsonParser.parseString(content);
-            body = parsed.isJsonObject() ? parsed.getAsJsonObject() : new JsonObject();
+            if (!parsed.isJsonObject()) {
+                // Gson reads a bare word as a string: "body is not valid JSON" beats "target is required".
+                send(ctx, request, Reply.error(HttpResponseStatus.BAD_REQUEST, "body must be a JSON object"));
+                return;
+            }
+            body = parsed.getAsJsonObject();
         } catch (JsonParseException e) {
             send(ctx, request, Reply.error(HttpResponseStatus.BAD_REQUEST, "body is not valid JSON"));
             return;
@@ -243,7 +248,16 @@ final class ApiHandler extends SimpleChannelInboundHandler<Object> {
             return Reply.error(HttpResponseStatus.BAD_REQUEST, "player is required");
         }
         String reason = string(body, "reason").isEmpty() ? "Muted by an operator" : string(body, "reason");
-        Duration duration = Durations.parse(string(body, "duration")).orElse(null);
+        String durationText = string(body, "duration");
+        Duration duration = null;
+        if (!durationText.isEmpty() && !Durations.isPermanent(durationText)) {
+            // A typo used to mute for good: refuse it, as bans do.
+            Optional<Duration> parsed = Durations.parse(durationText);
+            if (parsed.isEmpty()) {
+                return Reply.error(HttpResponseStatus.BAD_REQUEST, "duration must look like 30m, 12h, 7d or perm");
+            }
+            duration = parsed.get();
+        }
         return Reply.ok(proxy.chat().mute(target, duration, reason, "api"));
     }
 
@@ -263,12 +277,33 @@ final class ApiHandler extends SimpleChannelInboundHandler<Object> {
         return Reply.ok(Map.of("players", proxy.getPlayerCount()));
     }
 
+    /** A true/false field, given as a JSON boolean or the strings "true"/"false"; empty for anything else. */
+    static Optional<Boolean> flag(JsonObject body, String key) {
+        JsonElement value = body.get(key);
+        if (value == null || !value.isJsonPrimitive()) {
+            return Optional.empty();
+        }
+        if (value.getAsJsonPrimitive().isBoolean()) {
+            return Optional.of(value.getAsBoolean());
+        }
+        String text = value.getAsString().trim();
+        return text.equalsIgnoreCase("true") ? Optional.of(true)
+                : text.equalsIgnoreCase("false") ? Optional.of(false) : Optional.empty();
+    }
+
     private Reply maintenance(JsonObject body) {
-        if (!body.has("enabled") || !body.get("enabled").isJsonPrimitive()) {
+        Optional<Boolean> switchedOn = flag(body, "enabled");
+        if (switchedOn.isEmpty()) {
+            // Anything but true or false used to read as false: "yes" lifted the maintenance it meant to start.
             return Reply.error(HttpResponseStatus.BAD_REQUEST, "enabled (true/false) is required");
         }
-        boolean enabled = body.get("enabled").getAsBoolean();
-        Duration delay = Durations.parse(string(body, "delay")).orElse(Duration.ZERO);
+        boolean enabled = switchedOn.get();
+        String delayText = string(body, "delay");
+        Optional<Duration> parsedDelay = delayText.isEmpty() ? Optional.of(Duration.ZERO) : Durations.parse(delayText);
+        if (parsedDelay.isEmpty()) {
+            return Reply.error(HttpResponseStatus.BAD_REQUEST, "delay must look like 30s, 5m or 1h");
+        }
+        Duration delay = parsedDelay.get();
         String target = string(body, "server");
         if (target.isEmpty() || target.equalsIgnoreCase("network")) {
             proxy.maintenance().setNetwork(enabled, delay);

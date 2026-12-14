@@ -39,6 +39,16 @@ public final class Durations {
         return total.isZero() ? Optional.empty() : Optional.of(total);
     }
 
+    /**
+     * Whether {@code text} was meant as a duration, right or wrong: it starts with a digit. A command whose
+     * duration is optional (a reason may follow the target) refuses such a word that does not parse, rather
+     * than read "30minutes" or "0m" as the start of the reason and ban or mute for good.
+     */
+    public static boolean looksLikeDuration(String text) {
+        String value = text == null ? "" : text.trim();
+        return !value.isEmpty() && Character.isDigit(value.charAt(0));
+    }
+
     /** Whether {@code text} means "forever". */
     public static boolean isPermanent(String text) {
         return text != null && switch (text.trim().toLowerCase(Locale.ROOT)) {
