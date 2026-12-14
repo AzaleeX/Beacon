@@ -171,7 +171,8 @@ public final class PairingManager {
             session.refuse("a pairing request of this connection already waits for an answer");
             return;
         }
-        if (pending.values().stream().filter(other -> other.address().equals(address)).count()
+        String source = UnverifiedSlots.group(origin.getAddress());
+        if (pending.values().stream().filter(other -> source.equals(sourceOf(other))).count()
                 >= MAX_PENDING_PER_ADDRESS) {
             REQUESTS.warn(LOGGER, "Refused a pairing request from {}:{}: {} requests from that address already "
                     + "wait for an answer", address, port, MAX_PENDING_PER_ADDRESS);
@@ -194,6 +195,17 @@ public final class PairingManager {
         out.addProperty("type", "pair_pending");
         out.addProperty("id", id);
         session.send(out);
+    }
+
+    /** The source a request came from, as {@link UnverifiedSlots#group} counts it (IPv6 by /64). */
+    private static String sourceOf(PendingRequest request) {
+        InetSocketAddress origin = request.session() == null ? null : request.session().remoteAddress();
+        return origin == null ? request.address() : UnverifiedSlots.group(origin.getAddress());
+    }
+
+    /** Whether {@code session} has a request waiting for an operator. */
+    public boolean isWaiting(LinkServer.Session session) {
+        return pending.values().stream().anyMatch(request -> request.session() == session);
     }
 
     private PendingRequest newRequest(String id, String name, int port, String software, String address,

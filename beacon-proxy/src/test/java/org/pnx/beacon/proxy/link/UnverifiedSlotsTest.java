@@ -35,4 +35,14 @@ class UnverifiedSlotsTest {
         slots.release(InetAddress.getByName("10.0.1.1")); // a second release of a freed address changes nothing
         assertEquals(2, slots.total());
     }
+
+    @Test
+    void ipv6AddressesOfOneSlash64CountAsOneSource() throws Exception {
+        UnverifiedSlots slots = new UnverifiedSlots(100, 2);
+        assertTrue(slots.tryAcquire(InetAddress.getByName("2001:db8:1:2::1")));
+        assertTrue(slots.tryAcquire(InetAddress.getByName("2001:db8:1:2::ffff")));
+        assertFalse(slots.tryAcquire(InetAddress.getByName("2001:db8:1:2:abcd::9")), "same /64");
+        assertTrue(slots.tryAcquire(InetAddress.getByName("2001:db8:1:3::1")), "another /64");
+        assertEquals(UnverifiedSlots.group(InetAddress.getByName("10.0.0.1")), "10.0.0.1");
+    }
 }

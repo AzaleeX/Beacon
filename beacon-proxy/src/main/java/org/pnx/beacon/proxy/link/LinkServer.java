@@ -65,6 +65,11 @@ public final class LinkServer implements Messenger {
     private static final org.pnx.beacon.proxy.util.LogLimiter REFUSALS = new org.pnx.beacon.proxy.util.LogLimiter(10);
     /** A server reports every 2 s; silence for this long means the link is dead. */
     private static final int IDLE_SECONDS = 15;
+    /**
+     * Time a connection has to prove the secret or file a pairing request. Without it, one that keeps sending
+     * something would hold its unverified slot for ever, the idle timeout never firing.
+     */
+    static final int HANDSHAKE_SECONDS = 10;
     /** Bytes waiting to be sent to one server before its link is considered stuck. */
     static final long MAX_BACKLOG = 16L * 1024 * 1024;
     /**
@@ -259,6 +264,13 @@ public final class LinkServer implements Messenger {
             challenge.addProperty("nonce", nonce);
             challenge.addProperty("version", LinkAuth.VERSION);
             send(challenge);
+            ctx.executor().schedule(() -> {
+                if (server == null && !pairing.isWaiting(this) && ctx.channel().isActive()) {
+                    REFUSALS.warn(LOGGER, "Beacon link: {} did not prove the secret within {} s; closing it",
+                            ctx.channel().remoteAddress(), HANDSHAKE_SECONDS);
+                    ctx.close();
+                }
+            }, HANDSHAKE_SECONDS, java.util.concurrent.TimeUnit.SECONDS);
         }
 
         void send(JsonObject message) {
@@ -289,6 +301,9 @@ public final class LinkServer implements Messenger {
             try {
                 JsonElement parsed = JsonParser.parseString(line);
                 if (!parsed.isJsonObject()) {
+                    if (server == null) {
+                        refuse("say hello first"); // nothing but a hello or a pairing request before the secret
+                    }
                     return;
                 }
                 json = parsed.getAsJsonObject();
