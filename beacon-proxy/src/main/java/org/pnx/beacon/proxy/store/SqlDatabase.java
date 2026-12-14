@@ -34,6 +34,11 @@ public final class SqlDatabase {
     private static final Logger LOGGER = LoggerFactory.getLogger("Beacon");
 
     /** Disabled singleton: every operation does nothing, only useful for "database.type: none". */
+    static final int CONNECT_TIMEOUT_MILLIS = 5_000;
+    static final int SOCKET_TIMEOUT_MILLIS = 30_000;
+    /** How long SQLite waits on a lock held by another connection before giving up. */
+    static final int SQLITE_BUSY_MILLIS = 5_000;
+
     private static final SqlDatabase DISABLED = new SqlDatabase(null, null, null);
 
     private final String url;
@@ -70,7 +75,11 @@ public final class SqlDatabase {
         } else {
             driver = "com.mysql.cj.jdbc.Driver";
             url = "jdbc:mysql://" + settings.host() + ":" + settings.port() + "/" + settings.name()
-                    + "?useSSL=false&allowPublicKeyRetrieval=true&autoReconnect=true";
+                    + "?useSSL=false&allowPublicKeyRetrieval=true&autoReconnect=true"
+                    // A batch is sent as one statement; a MySQL that stops answering fails the call instead
+                    // of holding the thread that saves bans and accounts forever.
+                    + "&rewriteBatchedStatements=true&connectTimeout=" + CONNECT_TIMEOUT_MILLIS
+                    + "&socketTimeout=" + SOCKET_TIMEOUT_MILLIS;
             user = settings.user();
             password = settings.password();
         }
@@ -143,14 +152,16 @@ public final class SqlDatabase {
                 String upsert = "INSERT INTO " + table + " (id, data) VALUES (?, ?) "
                         + (mysql ? "ON DUPLICATE KEY UPDATE data = VALUES(data)"
                         : "ON CONFLICT (id) DO UPDATE SET data = excluded.data");
-                try (PreparedStatement statement = connection().prepareStatement(upsert)) {
-                    for (Map.Entry<String, String> row : rows.entrySet()) {
-                        statement.setString(1, row.getKey());
-                        statement.setString(2, row.getValue());
-                        statement.addBatch();
+                inTransaction(() -> {
+                    try (PreparedStatement statement = connection().prepareStatement(upsert)) {
+                        for (Map.Entry<String, String> row : rows.entrySet()) {
+                            statement.setString(1, row.getKey());
+                            statement.setString(2, row.getValue());
+                            statement.addBatch();
+                        }
+                        statement.executeBatch();
                     }
-                    statement.executeBatch();
-                }
+                });
             });
         } catch (SQLException e) {
             LOGGER.error("Cannot save {} row(s) to the database table {}: {}", rows.size(), table, e.getMessage());
@@ -169,14 +180,16 @@ public final class SqlDatabase {
         }
         try {
             run(() -> {
-                try (PreparedStatement statement = connection().prepareStatement(
-                        "DELETE FROM " + table + " WHERE id = ?")) {
-                    for (String id : ids) {
-                        statement.setString(1, id);
-                        statement.addBatch();
+                inTransaction(() -> {
+                    try (PreparedStatement statement = connection().prepareStatement(
+                            "DELETE FROM " + table + " WHERE id = ?")) {
+                        for (String id : ids) {
+                            statement.setString(1, id);
+                            statement.addBatch();
+                        }
+                        statement.executeBatch();
                     }
-                    statement.executeBatch();
-                }
+                });
             });
         } catch (SQLException e) {
             LOGGER.error("Cannot remove {} row(s) from the database table {}: {}", ids.size(), table, e.getMessage());
@@ -203,14 +216,18 @@ public final class SqlDatabase {
     }
 
     /**
-     * Fits the operation on one connection and gives it a second chance when the connection turned
-     * out to be dead: a MySQL server restarted between two saves is the common failure.
+     * Runs the operation on the shared connection and gives it a second chance when the connection turned
+     * out to be dead: a MySQL server restarted between two saves is the common failure. An error on a
+     * connection that still works (a bad statement, a constraint) is the caller's, not a lost connection.
      */
     private synchronized void run(Operation operation) throws SQLException {
         try {
             operation.execute();
             return;
         } catch (SQLException failure) {
+            if (connection != null && alive(connection)) {
+                throw failure;
+            }
             LOGGER.warn("The database connection was lost ({}), reopening", failure.getMessage());
         }
         if (connection != null) {
@@ -225,13 +242,51 @@ public final class SqlDatabase {
         operation.execute();
     }
 
+    private static boolean alive(Connection connection) {
+        try {
+            return connection.isValid(2);
+        } catch (SQLException e) {
+            return false;
+        }
+    }
+
+    /**
+     * One transaction for a whole batch: SQLite otherwise commits, and syncs the disk, once per row, so
+     * saving a few hundred bans took a sync each.
+     */
+    private void inTransaction(Operation operation) throws SQLException {
+        Connection current = connection();
+        current.setAutoCommit(false);
+        try {
+            operation.execute();
+            current.commit();
+        } catch (SQLException | RuntimeException e) {
+            try {
+                current.rollback();
+            } catch (SQLException ignored) {
+                // The connection may be gone; the caller sees the first error.
+            }
+            throw e;
+        } finally {
+            try {
+                current.setAutoCommit(true);
+            } catch (SQLException ignored) {
+                // Dead connection: the next run reopens it.
+            }
+        }
+    }
+
     /** The shared connection, opened by the first caller that needs it and cached afterwards. */
     private Connection connection() throws SQLException {
         if (connection == null) {
+            DriverManager.setLoginTimeout(CONNECT_TIMEOUT_MILLIS / 1000);
             connection = user == null ? DriverManager.getConnection(url) : DriverManager.getConnection(url, user, password);
             if (url.startsWith("jdbc:sqlite")) {
-                try (Statement journal = connection.createStatement()) {
-                    journal.executeUpdate("PRAGMA journal_mode=WAL");
+                try (Statement pragmas = connection.createStatement()) {
+                    pragmas.executeUpdate("PRAGMA journal_mode=WAL");
+                    // With WAL, NORMAL keeps the database consistent after a crash and skips a sync per commit.
+                    pragmas.executeUpdate("PRAGMA synchronous=NORMAL");
+                    pragmas.executeUpdate("PRAGMA busy_timeout=" + SQLITE_BUSY_MILLIS);
                 }
             }
         }

@@ -422,7 +422,8 @@ public final class BeaconProxy implements ProxyServer {
         }
         if (!limiter.tryOpen(ip)) {
             firewall.recordViolation(ip, config.firewall());
-            LOGGER.info("Refused a connection from {}: too many connections from this address", ip.getHostAddress());
+            PENDING_REFUSALS.info(LOGGER, "Refused a connection from {}: too many connections from this address",
+                    ip.getHostAddress());
             connection.setHandler(PacketHandler.NO_OP);
             connection.close("Too many connections");
             return;
@@ -630,6 +631,7 @@ public final class BeaconProxy implements ProxyServer {
             });
             stopStep("cluster", cluster::stop);
             stopStep("Beacon link", link::stop);
+            stopStep("paired servers", link.pairing()::close);
             stopStep("shared data", dataStore::saveIfChanged);
             stopStep("accounts", accounts::saveIfChanged);
             stopStep("chat", chat::saveIfChanged);

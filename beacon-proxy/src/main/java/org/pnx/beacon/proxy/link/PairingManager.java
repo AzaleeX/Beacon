@@ -255,7 +255,7 @@ public final class PairingManager {
                 request.software() == null ? "" : ", running " + request.software());
         proxy.publish("server_paired", Map.of("server", name, "address",
                 request.address() + ":" + request.port()));
-        persist();
+        saver.request();
     }
 
     /**
@@ -308,7 +308,7 @@ public final class PairingManager {
         proxy.servers().move(server, new ServerInfo(previous.name(), InetSocketAddress.createUnresolved(host, port),
                 previous.restricted(), previous.transport()));
         stored.put(server.getName().toLowerCase(Locale.ROOT), new StoredServer(server.getName(), host + ":" + port));
-        persist();
+        saver.request();
         LOGGER.info("Paired server {} moved from {} to {}:{}", server.getName(), previous.address(), host, port);
     }
 
@@ -332,7 +332,16 @@ public final class PairingManager {
         }
     }
 
-    private void persist() {
+    /** Saves off the link's network thread, where pairing requests and port changes arrive. */
+    private final org.pnx.beacon.proxy.util.BackgroundSaver saver =
+            new org.pnx.beacon.proxy.util.BackgroundSaver("beacon-pairing-save", this::persist);
+
+    /** Writes what is still pending; called when the proxy stops. */
+    public void close() {
+        saver.close();
+    }
+
+    private synchronized void persist() {
         try {
             JsonObject root = new JsonObject();
             JsonArray array = new JsonArray();
@@ -343,10 +352,7 @@ public final class PairingManager {
                 array.add(entry);
             }
             root.add("servers", array);
-            Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
-            Files.createDirectories(file.toAbsolutePath().getParent());
-            Files.writeString(temporary, gson.toJson(root), StandardCharsets.UTF_8);
-            Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
+            org.pnx.beacon.proxy.util.AtomicFiles.writeString(file, gson.toJson(root));
         } catch (IOException e) {
             LOGGER.error("Cannot save paired-servers.json: {}", e.getMessage());
         }

@@ -237,9 +237,7 @@ public final class AccountManager {
 
     private void write(Path file, String json) {
         try {
-            Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
-            Files.writeString(temporary, json, StandardCharsets.UTF_8);
-            Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            org.pnx.beacon.proxy.util.AtomicFiles.writeString(file, json);
         } catch (IOException e) {
             LOGGER.error("Cannot save {}: {}", file, e.getMessage());
         }

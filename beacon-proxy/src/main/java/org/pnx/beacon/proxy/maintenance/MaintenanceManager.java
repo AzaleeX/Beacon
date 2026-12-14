@@ -88,11 +88,13 @@ public final class MaintenanceManager {
         }
     }
 
+    /** Saves off the caller's thread: maintenance is often set by a command, on a player's network thread. */
+    private final org.pnx.beacon.proxy.util.BackgroundSaver saver =
+            new org.pnx.beacon.proxy.util.BackgroundSaver("beacon-maintenance-save", this::save);
+
     private synchronized void save() {
         try {
-            Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
-            Files.writeString(temporary, gson.toJson(new State(network, servers())), StandardCharsets.UTF_8);
-            Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            org.pnx.beacon.proxy.util.AtomicFiles.writeString(file, gson.toJson(new State(network, servers())));
         } catch (IOException e) {
             LOGGER.error("Cannot save {}: {}", file, e.getMessage());
         }
@@ -172,7 +174,7 @@ public final class MaintenanceManager {
     private void endNetwork(boolean local) {
         if (network) {
             network = false;
-            save();
+            saver.request();
             LOGGER.info("Network maintenance is over");
             proxy.publish("maintenance", Map.of("target", "network", "enabled", false));
             if (local) {
@@ -183,7 +185,7 @@ public final class MaintenanceManager {
 
     private void endServer(String name, boolean local) {
         if (servers.remove(name.toLowerCase(Locale.ROOT))) {
-            save();
+            saver.request();
             LOGGER.info("Maintenance of {} is over", name);
             proxy.publish("maintenance", Map.of("target", name, "enabled", false));
             if (local) {
@@ -233,7 +235,7 @@ public final class MaintenanceManager {
 
     private void startNetwork(boolean local) {
         network = true;
-        save();
+        saver.request();
         if (local) {
             changes.accept("network", true);
         }
@@ -251,7 +253,7 @@ public final class MaintenanceManager {
 
     private void startServer(BackendServerImpl server, boolean local) {
         servers.add(server.getName().toLowerCase(Locale.ROOT));
-        save();
+        saver.request();
         if (local) {
             changes.accept(server.getName(), true);
         }
@@ -279,5 +281,6 @@ public final class MaintenanceManager {
     /** Stops pending countdowns, when the proxy stops. */
     public void shutdown() {
         List.copyOf(countdowns.keySet()).forEach(key -> cancel(key.equals(NETWORK) ? "network" : key));
+        saver.close();
     }
 }

@@ -408,24 +408,46 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
         return result;
     }
 
-    /** Checks the target answers before sending the player away, so nobody is sent to a dead server. */
+    /** A link report younger than this proves the server is up: Beacon-PNX sends one every 2 seconds. */
+    static final long FRESH_LINK_MILLIS = 5_000;
+
+    /**
+     * Checks the target answers before sending the player away, so nobody is sent to a dead server. A server
+     * whose Beacon link reported in the last seconds is known to be up: the switch starts at once, without
+     * the round trip of a ping (an HTTP probe for a NetherNet server).
+     */
     private void switchWhenReachable(BackendServerImpl target, String notice, CompletableFuture<ConnectResult> result) {
+        if (provenUp(target, proxy.link().isLinked(target), System.currentTimeMillis())) {
+            decideSwitch(target, notice, ServerStatus.State.ONLINE, result);
+            return;
+        }
         BeaconConfig config = proxy.config();
         proxy.pinger().ping(target.getInfo(), Duration.ofMillis(config.healthCheck().timeoutMillis()))
                 .thenAcceptAsync(status -> {
                     target.setStatus(status);
-                    if (!connected) {
-                        result.complete(ConnectResult.of(ConnectResult.Status.PLAYER_DISCONNECTED));
-                    } else if (status.state() != ServerStatus.State.ONLINE) {
-                        result.complete(new ConnectResult(ConnectResult.Status.SERVER_UNREACHABLE,
-                                config.messages().get("server-unreachable", "server", target.getName())));
-                    } else if (switching || fastTransfer != null) {
-                        result.complete(ConnectResult.of(ConnectResult.Status.IN_PROGRESS));
-                    } else {
-                        switchTo(target, notice);
-                        result.complete(ConnectResult.of(ConnectResult.Status.SUCCESS));
-                    }
+                    decideSwitch(target, notice, status.state(), result);
                 }, loop);
+    }
+
+    /** Whether the server's own link vouches for it: linked, counted online, and heard from just now. */
+    static boolean provenUp(BackendServerImpl target, boolean linked, long now) {
+        return linked && target.getStatus().state() == ServerStatus.State.ONLINE
+                && target.getHealth().filter(health -> now - health.updatedMillis() < FRESH_LINK_MILLIS).isPresent();
+    }
+
+    private void decideSwitch(BackendServerImpl target, String notice, ServerStatus.State state,
+                              CompletableFuture<ConnectResult> result) {
+        if (!connected) {
+            result.complete(ConnectResult.of(ConnectResult.Status.PLAYER_DISCONNECTED));
+        } else if (state != ServerStatus.State.ONLINE) {
+            result.complete(new ConnectResult(ConnectResult.Status.SERVER_UNREACHABLE,
+                    proxy.config().messages().get("server-unreachable", "server", target.getName())));
+        } else if (switching || fastTransfer != null) {
+            result.complete(ConnectResult.of(ConnectResult.Status.IN_PROGRESS));
+        } else {
+            switchTo(target, notice);
+            result.complete(ConnectResult.of(ConnectResult.Status.SUCCESS));
+        }
     }
 
     private void switchTo(BackendServerImpl target, String notice) {

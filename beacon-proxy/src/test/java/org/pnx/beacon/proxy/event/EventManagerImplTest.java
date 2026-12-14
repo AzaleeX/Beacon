@@ -105,7 +105,12 @@ class EventManagerImplTest {
         for (var future : fired) {
             future.get(5, TimeUnit.SECONDS);
         }
-        // Each timer is cancelled when its event completes; none waits out the minute holding its event.
+        // Each timer is cancelled when its event completes (right after the caller wakes up, so give it a
+        // moment); none waits out the minute holding its event.
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (EventManagerImpl.pendingTimeouts() > before + 10 && System.nanoTime() < deadline) {
+            Thread.sleep(10);
+        }
         assertTrue(EventManagerImpl.pendingTimeouts() <= before + 10,
                 "timers left: " + (EventManagerImpl.pendingTimeouts() - before));
     }

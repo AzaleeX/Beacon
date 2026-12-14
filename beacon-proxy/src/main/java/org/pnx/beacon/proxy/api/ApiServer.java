@@ -44,6 +44,9 @@ import java.util.Map;
  */
 public final class ApiServer {
 
+    /** Refusals are caused by clients: limited, so a flood of connections cannot fill the log. */
+    private static final org.pnx.beacon.proxy.util.LogLimiter REFUSALS = new org.pnx.beacon.proxy.util.LogLimiter(10);
+
     private static final Logger LOGGER = LoggerFactory.getLogger("Beacon");
 
     private final BeaconProxy proxy;
@@ -76,8 +79,8 @@ public final class ApiServer {
                     protected void initChannel(SocketChannel channel) {
                         if (open.incrementAndGet() > MAX_CONNECTIONS) {
                             open.decrementAndGet();
-                            LOGGER.warn("REST API: more than {} connections at once, refusing {}", MAX_CONNECTIONS,
-                                    channel.remoteAddress());
+                            REFUSALS.warn(LOGGER, "REST API: more than {} connections at once, refusing {}",
+                                    MAX_CONNECTIONS, channel.remoteAddress());
                             channel.close();
                             return;
                         }

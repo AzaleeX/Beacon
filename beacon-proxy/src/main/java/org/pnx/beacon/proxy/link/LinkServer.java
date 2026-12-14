@@ -61,6 +61,8 @@ public final class LinkServer implements Messenger {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("Beacon");
     private static final int MAX_LINE = 1024 * 1024;
+    /** Wrong-secret refusals come from whoever reaches the port: limited, so a flood cannot fill the log. */
+    private static final org.pnx.beacon.proxy.util.LogLimiter REFUSALS = new org.pnx.beacon.proxy.util.LogLimiter(10);
     /** A server reports every 2 s; silence for this long means the link is dead. */
     private static final int IDLE_SECONDS = 15;
     /** Bytes waiting to be sent to one server before its link is considered stuck. */
@@ -288,7 +290,7 @@ public final class LinkServer implements Messenger {
             }
             String claimed = name == null ? "" : name;
             if (!LinkAuth.verify(proxy.config().forwarding().secretBytes(), nonce, claimed, port, string(hello, "answer"))) {
-                LOGGER.warn("Refused a Beacon link from {}: wrong secret", ctx.channel().remoteAddress());
+                REFUSALS.warn(LOGGER, "Refused a Beacon link from {}: wrong secret", ctx.channel().remoteAddress());
                 refuse("wrong secret: use the same secret as forwarding.secret in Beacon's config.yml");
                 return;
             }

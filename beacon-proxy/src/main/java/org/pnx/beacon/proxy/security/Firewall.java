@@ -192,9 +192,7 @@ public final class Firewall {
         List<Ban> fileBans = database.enabled() ? List.of() : List.copyOf(bans);
         State state = new State(fileBans, allow.stream().map(IpRange::toString).toList());
         try {
-            Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
-            Files.writeString(temporary, gson.toJson(state), StandardCharsets.UTF_8);
-            Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            org.pnx.beacon.proxy.util.AtomicFiles.writeString(file, gson.toJson(state));
         } catch (IOException e) {
             LOGGER.error("Cannot save {}: {}", file, e.getMessage());
         }

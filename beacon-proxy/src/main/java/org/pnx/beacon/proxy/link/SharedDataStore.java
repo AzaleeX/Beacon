@@ -72,9 +72,7 @@ public final class SharedDataStore implements DataStore {
             return;
         }
         try {
-            Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
-            Files.writeString(temporary, gson.toJson(new TreeMap<>(values)), StandardCharsets.UTF_8);
-            Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            org.pnx.beacon.proxy.util.AtomicFiles.writeString(file, gson.toJson(new TreeMap<>(values)));
         } catch (IOException e) {
             dirty.set(true);
             LOGGER.error("Cannot save {}: {}", file, e.getMessage());

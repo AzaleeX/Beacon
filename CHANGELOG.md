@@ -101,6 +101,10 @@ server software, serving RakNet and NetherNet (WebRTC) players from one address.
   Prometheus: `beacon_pending_logins`.
 
 ### Changed
+- A server switch skips its reachability ping when the target's Beacon link reported in the last 5 seconds (Beacon-PNX reports every 2): about 35 ms less per switch, more for a NetherNet server, whose check is an HTTP probe.
+- Permission checks use an index built once per configuration (operators, defaults, group members) instead of scanning every group's member list on each check; checks run several times per chat message and once per command whenever a server sends its command list.
+- Database: a batch of rows is one transaction (SQLite synced the disk once per row); MySQL sends batches as one statement and gives up after 5 s to connect or 30 s on a query instead of blocking the save thread; SQLite waits up to 5 s on a lock and syncs less often in WAL mode, still crash-safe.
+- Refusals caused by remote peers (too many connections, banned or geo-blocked addresses, wrong cluster or link secret, too many API connections) are logged at most 10 to 20 times a minute, with the number dropped, so a flood cannot fill the disk.
 - A RakNet health check or switch to a server whose port is closed answers at once (ICMP port unreachable) instead of waiting for the whole timeout.
 - Finding an online player by name (commands, API, cluster) is a map lookup instead of a scan of every player; the network player count shown on server-list pings no longer copies the cluster's player lists.
 - Batches under 256 bytes go out uncompressed (protocol 649 and later), to players and to servers alike, and clients are told the same threshold: movement, entity updates and the like no longer cost a deflate (and an inflate) each.
@@ -146,6 +150,9 @@ server software, serving RakNet and NetherNet (WebRTC) players from one address.
 - Automatic chat announcements (`chat.announcements`): an existing section is reported as ignored.
 
 ### Fixed
+- Data files (bans, accounts, mutes, maintenance, shared data, paired servers, config.yml from the setup wizard) are forced to disk before replacing the old file, so a power cut never leaves an empty one; `paired-servers.json` was not even replaced atomically. A rename blocked for a moment by an antivirus on Windows is retried.
+- Saving maintenance and paired servers no longer runs on a network thread (a command's or the Beacon link's): it happens in the background, merged when several changes come at once, and is finished when the proxy stops.
+- A database error on a working connection (a bad statement) no longer closes and reopens the connection as if it were lost.
 - A player sent from a queue to a server that stopped answering (or while another move was running) lost their place and held a slot for 15 s: they now keep their place and the slot is freed.
 - Shutdown: plugins are disabled while the database, the link and the shared data still work, and the scheduler stops (waiting up to 5 s for runs in progress) before the final saves, so no periodic save races them or touches a store already closed.
 - Every fired event left its 10 s timeout timer queued, holding the event, until it expired: the timer is now cancelled when the event completes.

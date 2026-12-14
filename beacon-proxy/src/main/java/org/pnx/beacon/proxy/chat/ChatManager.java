@@ -520,9 +520,7 @@ public final class ChatManager {
         state.noMessages.addAll(noMessages);
         try {
             Files.createDirectories(file.getParent());
-            Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
-            Files.writeString(temporary, gson.toJson(state), StandardCharsets.UTF_8);
-            Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            org.pnx.beacon.proxy.util.AtomicFiles.writeString(file, gson.toJson(state));
         } catch (IOException e) {
             dirty = true;
             LOGGER.error("Cannot save {}: {}", file, e.getMessage());

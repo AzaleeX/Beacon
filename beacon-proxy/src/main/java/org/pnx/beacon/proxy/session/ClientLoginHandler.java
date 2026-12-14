@@ -157,13 +157,14 @@ public final class ClientLoginHandler implements PacketHandler {
         }
         Optional<String> geo = proxy.shield().geoRefusal(client.remoteAddress().getAddress(), config.shield());
         if (geo.isPresent()) {
-            LOGGER.info("Refused {}: {}", client.remoteAddress(), geo.get());
+            REJECTIONS.info(LOGGER, "Refused {}: {}", client.remoteAddress(), geo.get());
             client.disconnect(config.messages().get(geo.get()));
             return;
         }
         Optional<Firewall.Ban> addressBan = proxy.firewall().findBan(client.remoteAddress().getAddress());
         if (addressBan.isPresent()) {
-            LOGGER.info("Refused {}: the address is banned ({})", client.remoteAddress(), addressBan.get().reason());
+            REJECTIONS.info(LOGGER, "Refused {}: the address is banned ({})", client.remoteAddress(),
+                    addressBan.get().reason());
             client.disconnect(Moderation.banMessage(config.messages(), addressBan.get()));
             return;
         }

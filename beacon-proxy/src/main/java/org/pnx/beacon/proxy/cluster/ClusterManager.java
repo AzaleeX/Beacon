@@ -61,6 +61,8 @@ public final class ClusterManager {
     private static final int OUTBOX_LIMIT = 10_000;
     /** Connections from other proxies (and anyone reaching the port) open at once. */
     static final int MAX_INBOUND = 64;
+    /** Refusals are caused by whoever reaches the port: limited, so a scan or a flood cannot fill the log. */
+    private static final org.pnx.beacon.proxy.util.LogLimiter REFUSALS = new org.pnx.beacon.proxy.util.LogLimiter(10);
     private final java.util.concurrent.atomic.AtomicInteger inboundCount = new java.util.concurrent.atomic.AtomicInteger();
 
     /** A player connected to another proxy. */
@@ -320,7 +322,8 @@ public final class ClusterManager {
                     // Each connection holds a thread until it proves the secret or times out: past the cap,
                     // anyone could hold the port with idle sockets.
                     inboundCount.decrementAndGet();
-                    LOGGER.warn("Refused a cluster connection from {}: {} already open", socket.getRemoteSocketAddress(), MAX_INBOUND);
+                    REFUSALS.warn(LOGGER, "Refused a cluster connection from {}: {} already open",
+                            socket.getRemoteSocketAddress(), MAX_INBOUND);
                     socket.close();
                     continue;
                 }
@@ -355,7 +358,7 @@ public final class ClusterManager {
             if (claimed == null || !"hello".equals(string(hello, "type"))
                     || !MessageDigest.isEqual(answer(nonce, claimed).getBytes(StandardCharsets.UTF_8),
                     String.valueOf(string(hello, "answer")).getBytes(StandardCharsets.UTF_8))) {
-                LOGGER.warn("Refused a cluster connection from {}: wrong secret", socket.getRemoteSocketAddress());
+                REFUSALS.warn(LOGGER, "Refused a cluster connection from {}: wrong secret", socket.getRemoteSocketAddress());
                 JsonObject error = message("error");
                 error.addProperty("message", "wrong cluster secret");
                 writeLine(writer, gson.toJson(error));
