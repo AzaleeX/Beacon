@@ -618,6 +618,10 @@ public final class BeaconProxy implements ProxyServer {
                     LOGGER.warn("A shutdown event handler failed", e.getCause());
                 }
             });
+            // Plugins next, while the database, the link and the shared data still work for their last saves;
+            // then the scheduler, waiting for runs in progress, so no periodic save races the final ones below.
+            stopStep("plugins", plugins::disableAll);
+            stopStep("scheduler", scheduler::shutdown);
             stopStep("maintenance", maintenance::shutdown);
             stopStep("auto scaling", () -> {
                 if (scaling != null) {
@@ -641,8 +645,6 @@ public final class BeaconProxy implements ProxyServer {
                     server.stop();
                 }
             });
-            stopStep("plugins", plugins::disableAll);
-            stopStep("scheduler", scheduler::shutdown);
             stopStep("watchdog", watchdog::stop);
             stopStep("network threads", () -> {
                 if (eventLoopGroup != null) {

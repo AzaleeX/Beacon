@@ -3,6 +3,7 @@ package org.pnx.beacon.proxy.queue;
 import org.pnx.beacon.api.event.PostOrder;
 import org.pnx.beacon.api.event.player.DisconnectEvent;
 import org.pnx.beacon.api.event.player.ServerConnectedEvent;
+import org.pnx.beacon.api.player.ConnectResult;
 import org.pnx.beacon.api.player.Player;
 import org.pnx.beacon.proxy.BeaconProxy;
 import org.pnx.beacon.proxy.config.BeaconConfig;
@@ -178,7 +179,8 @@ public final class QueueManager {
                     entries.remove(entry.player());
                     arriving.put(entry.player(), new Arrival(target.get().getName(), now + ARRIVAL_MILLIS));
                     if (player.get() instanceof ProxiedPlayer proxied) {
-                        proxied.connect(target.get(), messages.get("queue-ready", "server", target.get().getName()));
+                        proxied.connect(target.get(), messages.get("queue-ready", "server", target.get().getName()))
+                                .thenAccept(result -> settle(entry, result.status()));
                     }
                 } else {
                     player.get().sendTip(messages.get("queue-position", "server", target.get().getName(),
@@ -186,6 +188,26 @@ public final class QueueManager {
                 }
             }
         }
+    }
+
+    /**
+     * What a send from the line came to. A move that did not start (the server stopped answering, or the
+     * player was already being moved) gives the player their place back, at the head of the line as before,
+     * and frees the slot held for them; any other outcome ends their wait.
+     */
+    void settle(Entry entry, ConnectResult.Status status) {
+        if (status == ConnectResult.Status.SUCCESS) {
+            return;
+        }
+        arriving.remove(entry.player());
+        if (keepsPlace(status) && proxy.getPlayer(entry.player()).isPresent()) {
+            entries.putIfAbsent(entry.player(), entry);
+        }
+    }
+
+    /** Whether a send that ended this way keeps the player in line. */
+    static boolean keepsPlace(ConnectResult.Status status) {
+        return status == ConnectResult.Status.SERVER_UNREACHABLE || status == ConnectResult.Status.IN_PROGRESS;
     }
 
     /** The priority levels as they show in /queue, highest first. */

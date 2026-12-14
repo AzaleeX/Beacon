@@ -146,6 +146,8 @@ server software, serving RakNet and NetherNet (WebRTC) players from one address.
 - Automatic chat announcements (`chat.announcements`): an existing section is reported as ignored.
 
 ### Fixed
+- A player sent from a queue to a server that stopped answering (or while another move was running) lost their place and held a slot for 15 s: they now keep their place and the slot is freed.
+- Shutdown: plugins are disabled while the database, the link and the shared data still work, and the scheduler stops (waiting up to 5 s for runs in progress) before the final saves, so no periodic save races them or touches a store already closed.
 - Every fired event left its 10 s timeout timer queued, holding the event, until it expired: the timer is now cancelled when the event completes.
 - A second Beacon started on a folder in use now prints one line and exits, instead of a Log4j error about `logs/latest.log` first.
 - `DELETE /api/bans/{target}` could not lift a range ban such as `192.168.1.0/24` (the slash split the path).

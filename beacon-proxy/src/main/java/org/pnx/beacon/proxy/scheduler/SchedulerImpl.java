@@ -30,6 +30,8 @@ public final class SchedulerImpl implements Scheduler {
             Thread.ofPlatform().name("beacon-scheduler").daemon(true).factory());
     private final ExecutorService workers;
     private final Set<TaskImpl> tasks = ConcurrentHashMap.newKeySet();
+    /** Task bodies running right now; the shutdown waits for them. */
+    private final java.util.concurrent.atomic.AtomicInteger active = new java.util.concurrent.atomic.AtomicInteger();
 
     public SchedulerImpl(ExecutorService workers) {
         this.workers = Objects.requireNonNull(workers);
@@ -70,8 +72,32 @@ public final class SchedulerImpl implements Scheduler {
     }
 
     public void shutdown() {
+        shutdown(Duration.ofSeconds(5));
+    }
+
+    /**
+     * Cancels every task, then waits up to {@code wait} for the runs already going: a save still running
+     * would otherwise race the final save made after the scheduler stopped, or touch a store already closed.
+     * Returns whether every run finished in time.
+     */
+    public boolean shutdown(Duration wait) {
         tasks.forEach(TaskImpl::cancel);
         timer.shutdownNow();
+        long deadline = System.nanoTime() + wait.toNanos();
+        while (active.get() > 0) {
+            if (System.nanoTime() >= deadline) {
+                LOGGER.warn("{} scheduled task(s) still running after {} ms; going on without them", active.get(),
+                        wait.toMillis());
+                return false;
+            }
+            try {
+                Thread.sleep(10);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        return true;
     }
 
     private final class TaskImpl implements ScheduledTask {
@@ -114,11 +140,17 @@ public final class SchedulerImpl implements Scheduler {
             if (cancelled) {
                 return;
             }
+            active.incrementAndGet();
             try {
+                if (cancelled) {
+                    return; // Cancelled between the check and the count: the shutdown may not wait for it.
+                }
                 task.run();
             } catch (Throwable t) {
                 String name = owner == null ? "Beacon" : owner.getDescription().id();
                 LOGGER.error("A {}task of {} failed", repeating ? "repeating " : "", name, t);
+            } finally {
+                active.decrementAndGet();
             }
         }
 
