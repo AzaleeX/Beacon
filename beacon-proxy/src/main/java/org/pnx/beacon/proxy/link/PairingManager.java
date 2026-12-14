@@ -139,6 +139,10 @@ public final class PairingManager {
      * Handles a {@code pairing} request from a link session that has not authenticated yet; never
      * called once the session proved it knows the secret.
      */
+    /** Pairing requests waiting for an operator, at most. */
+    static final int MAX_PENDING = 16;
+    private static final org.pnx.beacon.proxy.util.LogLimiter REQUESTS = new org.pnx.beacon.proxy.util.LogLimiter(10);
+
     public void handle(LinkServer.Session session, String name, int port, String software) {
         InetSocketAddress origin = session.remoteAddress();
         if (origin == null || origin.getAddress() == null || port < 1 || port > 65535) {
@@ -159,10 +163,22 @@ public final class PairingManager {
             quietAccept(newRequest("local", name, port, software, address, session));
             return;
         }
+        // Anyone who reaches the link port may ask, without a secret: one request per connection, a few in all,
+        // so a script cannot fill the console (and the memory) with requests.
+        if (pending.values().stream().anyMatch(other -> other.session() == session)) {
+            session.refuse("a pairing request of this connection already waits for an answer");
+            return;
+        }
+        if (pending.size() >= MAX_PENDING) {
+            REQUESTS.warn(LOGGER, "Refused a pairing request from {}:{}: {} requests already wait for an answer",
+                    address, port, MAX_PENDING);
+            session.refuse("too many pairing requests wait for an answer; try again later");
+            return;
+        }
         String id = newId();
         PendingRequest request = newRequest(id, name, port, software, address, session);
         pending.put(id, request);
-        LOGGER.info("Pairing request from {}:{} ({}): decide with 'pair accept {}' or 'pair deny {}' on the "
+        REQUESTS.info(LOGGER, "Pairing request from {}:{} ({}): decide with 'pair accept {}' or 'pair deny {}' on the "
                 + "console; it expires in {} seconds", address, port,
                 software == null ? "unknown software" : software, id, id, PENDING_LIFETIME_MILLIS / 1000);
         JsonObject out = new JsonObject();

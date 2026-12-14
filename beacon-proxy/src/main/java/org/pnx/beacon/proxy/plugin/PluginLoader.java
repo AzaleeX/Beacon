@@ -122,13 +122,26 @@ public final class PluginLoader implements PluginManager {
     }
 
     public synchronized void enableAll() {
+        // Dependency order: a plugin whose dependency failed to enable is not enabled either, it would run
+        // against a plugin that is not there (and fail in ways far harder to read).
+        Set<String> failed = new HashSet<>();
         for (Loaded loaded : List.copyOf(plugins.values())) {
+            String id = loaded.description().id();
+            Optional<String> missing = loaded.description().depends().stream().filter(failed::contains).findFirst();
+            if (missing.isPresent()) {
+                LOGGER.error("Plugin {} needs {}, which failed to enable; not enabling it", id, missing.get());
+                failed.add(id);
+                unload(loaded);
+                plugins.remove(id);
+                continue;
+            }
             try {
                 loaded.instance().onEnable();
             } catch (Throwable t) {
-                LOGGER.error("Plugin {} failed to enable; disabling it", loaded.description().id(), t);
+                LOGGER.error("Plugin {} failed to enable; disabling it", id, t);
+                failed.add(id);
                 disable(loaded);
-                plugins.remove(loaded.description().id());
+                plugins.remove(id);
             }
         }
     }
@@ -149,6 +162,11 @@ public final class PluginLoader implements PluginManager {
         } catch (Throwable t) {
             LOGGER.error("Plugin {} failed to disable cleanly", loaded.description().id(), t);
         }
+        unload(loaded);
+    }
+
+    /** Takes back what the plugin registered and closes its class loader. */
+    private void unload(Loaded loaded) {
         events.unregisterAll(loaded.instance());
         commands.unregisterAll(loaded.instance());
         scheduler.cancelAll(loaded.instance());

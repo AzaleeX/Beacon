@@ -25,6 +25,12 @@ public final class CommandManagerImpl implements CommandManager {
     }
 
     private final Map<String, Registration> byLabel = new TreeMap<>();
+    /**
+     * What the readers see, rebuilt on each (rare) change: every command a player types and every command
+     * list a server sends (a few per switch) look commands up, from every network thread at once.
+     */
+    private volatile Map<String, Registration> lookup = Map.of();
+    private volatile List<Entry> entries = List.of();
     private final Supplier<String> noPermissionMessage;
 
     public CommandManagerImpl(Supplier<String> noPermissionMessage) {
@@ -49,6 +55,16 @@ public final class CommandManagerImpl implements CommandManager {
         }
         Registration registration = new Registration(plugin, labels.getFirst(), command, List.copyOf(labels));
         labels.forEach(label -> byLabel.put(label, registration));
+        changed();
+    }
+
+    /** Publishes the registrations to readers; under the lock. */
+    private void changed() {
+        lookup = Map.copyOf(byLabel);
+        Map<String, Entry> sorted = new TreeMap<>();
+        byLabel.values().forEach(registration -> sorted.putIfAbsent(registration.name(), new Entry(
+                registration.name(), registration.command(), registration.labels().subList(1, registration.labels().size()))));
+        entries = List.copyOf(sorted.values());
     }
 
     private static String normalize(String label) {
@@ -64,23 +80,26 @@ public final class CommandManagerImpl implements CommandManager {
         Registration registration = byLabel.get(name.toLowerCase(Locale.ROOT));
         if (registration != null) {
             registration.labels().forEach(byLabel::remove);
+            changed();
         }
     }
 
     @Override
     public synchronized void unregisterAll(BeaconPlugin plugin) {
-        byLabel.values().removeIf(registration -> registration.owner() == plugin && plugin != null);
+        if (byLabel.values().removeIf(registration -> registration.owner() == plugin && plugin != null)) {
+            changed();
+        }
     }
 
     @Override
-    public synchronized Optional<Command> getCommand(String name) {
-        return Optional.ofNullable(byLabel.get(name.toLowerCase(Locale.ROOT))).map(Registration::command);
+    public Optional<Command> getCommand(String name) {
+        return Optional.ofNullable(lookup.get(name.toLowerCase(Locale.ROOT))).map(Registration::command);
     }
 
     @Override
-    public synchronized Map<String, Command> getCommands() {
+    public Map<String, Command> getCommands() {
         Map<String, Command> commands = new TreeMap<>();
-        byLabel.values().forEach(registration -> commands.put(registration.name(), registration.command()));
+        lookup.values().forEach(registration -> commands.put(registration.name(), registration.command()));
         return commands;
     }
 
@@ -89,11 +108,8 @@ public final class CommandManagerImpl implements CommandManager {
     }
 
     /** Every registered command once, in name order. */
-    public synchronized List<Entry> entries() {
-        Map<String, Entry> entries = new TreeMap<>();
-        byLabel.values().forEach(registration -> entries.putIfAbsent(registration.name(), new Entry(
-                registration.name(), registration.command(), registration.labels().subList(1, registration.labels().size()))));
-        return List.copyOf(entries.values());
+    public List<Entry> entries() {
+        return entries;
     }
 
     @Override

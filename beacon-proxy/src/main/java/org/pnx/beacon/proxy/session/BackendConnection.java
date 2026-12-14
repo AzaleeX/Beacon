@@ -91,8 +91,11 @@ public final class BackendConnection implements PacketHandler {
 
     private final BackendServerImpl server;
     private final ProtocolCodecs.Codecs codecs;
-    /** Signed off the event loop while the connection opens; sent once the server asks for it. */
-    private final CompletableFuture<LoginPacket> login;
+    /**
+     * Signed off the event loop while the connection opens; sent once the server asks for it, then dropped:
+     * it carries the player's skin (up to about a megabyte), and the connection lasts the whole stay.
+     */
+    private CompletableFuture<LoginPacket> login;
     private final PrivateKey loginKey;
     private final OperatorIdentity netherIdentity;
     private final EventLoop eventLoop;
@@ -240,12 +243,17 @@ public final class BackendConnection implements PacketHandler {
 
     /** Sends the login now when it is signed already, else as soon as it is (on the event loop). */
     private void sendLogin() {
-        LoginPacket ready = login.getNow(null);
+        CompletableFuture<LoginPacket> pending = login;
+        login = null;
+        if (pending == null) {
+            return;
+        }
+        LoginPacket ready = pending.getNow(null);
         if (ready != null) {
             connection.sendImmediately(ready);
             return;
         }
-        login.whenCompleteAsync((packet, error) -> {
+        pending.whenCompleteAsync((packet, error) -> {
             if (state != State.LOGIN) {
                 return; // closed or failed meanwhile
             }

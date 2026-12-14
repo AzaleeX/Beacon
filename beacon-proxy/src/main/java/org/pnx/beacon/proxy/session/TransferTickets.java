@@ -27,6 +27,11 @@ public final class TransferTickets {
     }
 
     private final Map<String, Ticket> tickets = new ConcurrentHashMap<>();
+    /**
+     * Tickets kept at most. Each player has one at a time, but a cluster peer sends its own: a faulty or
+     * misbehaving one must not grow this without end between two cleanups.
+     */
+    static final int MAX_TICKETS = 100_000;
     private volatile BiConsumer<String, Ticket> issued = (key, ticket) -> {
     };
 
@@ -42,7 +47,20 @@ public final class TransferTickets {
 
     /** A ticket issued by another proxy of the cluster. */
     public void applyRemote(String key, Ticket ticket) {
+        if (key == null || ticket == null || ticket.server() == null) {
+            return;
+        }
+        if (tickets.size() >= MAX_TICKETS && !tickets.containsKey(key)) {
+            cleanup();
+            if (tickets.size() >= MAX_TICKETS) {
+                return;
+            }
+        }
         tickets.put(key, ticket);
+    }
+
+    int size() {
+        return tickets.size();
     }
 
     /** Removes and returns the ticket for {@code key} when it has not expired. */

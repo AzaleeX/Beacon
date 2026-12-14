@@ -339,7 +339,12 @@ public final class Firewall {
 
     /** Whether {@code address} is on the allow list (whitelist mode). */
     public boolean isAllowed(InetAddress address) {
-        return allow.stream().anyMatch(range -> range.contains(address));
+        for (IpRange range : allow) {
+            if (range.contains(address)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // ------------------------------------------------------------------ changes
@@ -498,11 +503,14 @@ public final class Firewall {
         long now = clock.getAsLong();
         List<Ban> expired = new ArrayList<>();
         synchronized (lock) {
-            for (Ban ban : List.copyOf(bans.values())) {
+            // Only the expired ones are copied: the whole list can hold many thousand bans.
+            for (Ban ban : bans.values()) {
                 if (ban.isExpired(now)) {
-                    removeLocked(key(ban.type(), ban.target()));
                     expired.add(ban);
                 }
+            }
+            for (Ban ban : expired) {
+                removeLocked(key(ban.type(), ban.target()));
             }
         }
         if (!expired.isEmpty()) {

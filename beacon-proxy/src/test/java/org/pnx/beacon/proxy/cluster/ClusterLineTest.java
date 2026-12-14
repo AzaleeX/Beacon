@@ -38,4 +38,14 @@ class ClusterLineTest {
         };
         assertThrows(IOException.class, () -> ClusterManager.readLine(new BufferedReader(endless), 1024));
     }
+
+    @Test
+    void aBurstIsWrittenAsLinesTheReaderSplits() throws Exception {
+        java.io.StringWriter out = new java.io.StringWriter();
+        ClusterManager.writeLines(out, java.util.List.of("{\"a\":1}", "{\"b\":2}"));
+        java.io.Reader reader = new java.io.StringReader(out.toString());
+        assertEquals("{\"a\":1}", ClusterManager.readLine(reader, 64));
+        assertEquals("{\"b\":2}", ClusterManager.readLine(reader, 64));
+        assertEquals(null, ClusterManager.readLine(reader, 64));
+    }
 }

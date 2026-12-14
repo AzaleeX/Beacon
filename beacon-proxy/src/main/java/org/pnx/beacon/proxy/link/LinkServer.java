@@ -67,6 +67,12 @@ public final class LinkServer implements Messenger {
     private static final int IDLE_SECONDS = 15;
     /** Bytes waiting to be sent to one server before its link is considered stuck. */
     static final long MAX_BACKLOG = 16L * 1024 * 1024;
+    /**
+     * Connections open at once, linked or not: the port takes connections before they prove the secret
+     * (pairing does not need it), so without a cap anyone could hold thousands of them open.
+     */
+    static final int MAX_CONNECTIONS = 256;
+    private final java.util.concurrent.atomic.AtomicInteger open = new java.util.concurrent.atomic.AtomicInteger();
 
     private final BeaconProxy proxy;
     private final SharedDataStore data;
@@ -99,6 +105,14 @@ public final class LinkServer implements Messenger {
                 .childHandler(new ChannelInitializer<SocketChannel>() {
                     @Override
                     protected void initChannel(SocketChannel channel) {
+                        if (open.incrementAndGet() > MAX_CONNECTIONS) {
+                            open.decrementAndGet();
+                            REFUSALS.warn(LOGGER, "Beacon link: more than {} connections at once, refusing {}",
+                                    MAX_CONNECTIONS, channel.remoteAddress());
+                            channel.close();
+                            return;
+                        }
+                        channel.closeFuture().addListener(closed -> open.decrementAndGet());
                         channel.pipeline()
                                 .addLast(new IdleStateHandler(IDLE_SECONDS, 0, 0))
                                 .addLast(new LineBasedFrameDecoder(MAX_LINE))

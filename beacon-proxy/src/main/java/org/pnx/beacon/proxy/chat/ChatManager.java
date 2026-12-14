@@ -374,22 +374,23 @@ public final class ChatManager {
         if (other.isBlank() || other.length() > MAX_NAME_LENGTH || other.indexOf('§') >= 0) {
             throw new IllegalArgumentException("not a player name");
         }
-        Set<String> ignored = ignores.computeIfAbsent(key(player), ignoredKey -> ConcurrentHashMap.newKeySet());
-        boolean now;
-        // Names are kept as typed (shown by /ignore list) and compared without case.
-        if (ignored.removeIf(name -> name.equalsIgnoreCase(other))) {
-            now = false;
-        } else if (ignored.size() >= MAX_IGNORED) {
-            throw new IllegalArgumentException("you already ignore " + MAX_IGNORED + " players");
-        } else {
-            ignored.add(other);
-            now = true;
-        }
-        if (ignored.isEmpty()) {
-            ignores.remove(key(player));
-        }
+        boolean[] now = new boolean[1];
+        // One atomic step per player: dropping an emptied list apart from the change could lose a name
+        // added at the same moment. Names are kept as typed (shown by /ignore list), compared without case.
+        ignores.compute(key(player), (ignoredKey, current) -> {
+            Set<String> ignored = current == null ? ConcurrentHashMap.newKeySet() : current;
+            if (ignored.removeIf(name -> name.equalsIgnoreCase(other))) {
+                now[0] = false;
+            } else if (ignored.size() >= MAX_IGNORED) {
+                throw new IllegalArgumentException("you already ignore " + MAX_IGNORED + " players");
+            } else {
+                ignored.add(other);
+                now[0] = true;
+            }
+            return ignored.isEmpty() ? null : ignored;
+        });
         dirty = true;
-        return now;
+        return now[0];
     }
 
     public Set<String> ignored(String player) {
@@ -397,7 +398,12 @@ public final class ChatManager {
     }
 
     public boolean ignores(String player, String other) {
-        return ignores.getOrDefault(key(player), Set.of()).stream().anyMatch(name -> name.equalsIgnoreCase(other));
+        for (String name : ignores.getOrDefault(key(player), Set.of())) {
+            if (name.equalsIgnoreCase(other)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Toggles whether {@code player} accepts private messages; true when they now accept them. */

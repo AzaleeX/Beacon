@@ -66,14 +66,22 @@ public final class ScalingManager {
             return;
         }
         long now = System.currentTimeMillis();
+        // Servers still starting are pinged all at once: one by one, a few slow starts held the scaling
+        // lock (and the operator's scale commands) for seconds.
+        Map<Managed, java.util.concurrent.CompletableFuture<ServerStatus>> pings = new java.util.LinkedHashMap<>();
         for (Managed server : List.copyOf(managed.values())) {
             if (!server.instance().isAlive()) {
                 LOGGER.warn("Auto-scaled server {} exited", server.name());
                 forget(server);
             } else if (!server.ready()) {
-                checkStarted(server, settings.groups().get(server.group()), now);
+                BeaconConfig.ScalingGroup rules = settings.groups().get(server.group());
+                if (rules != null) {
+                    pings.put(server, proxy.pinger().ping(new InetSocketAddress(rules.host(), server.port()),
+                            Duration.ofMillis(1500)));
+                }
             }
         }
+        pings.forEach((server, ping) -> checkStarted(server, settings.groups().get(server.group()), ping.join(), now));
         settings.groups().forEach((group, rules) -> scale(group, rules, now));
     }
 
@@ -159,12 +167,8 @@ public final class ScalingManager {
         return newest.map(Managed::name);
     }
 
-    private void checkStarted(Managed server, BeaconConfig.ScalingGroup rules, long now) {
-        if (rules == null) {
-            return;
-        }
+    private void checkStarted(Managed server, BeaconConfig.ScalingGroup rules, ServerStatus status, long now) {
         InetSocketAddress address = new InetSocketAddress(rules.host(), server.port());
-        ServerStatus status = proxy.pinger().ping(address, Duration.ofMillis(1500)).join();
         if (status.state() == ServerStatus.State.ONLINE) {
             BackendServerImpl backend = proxy.servers().get(server.name())
                     .orElseGet(() -> proxy.servers().registerDynamic(new ServerInfo(server.name(), address, false), server.group()));
@@ -219,11 +223,12 @@ public final class ScalingManager {
     }
 
     private int freePort(BeaconConfig.ScalingGroup rules) {
+        // Every port in use, gathered once rather than for each port of the range.
+        java.util.Set<Integer> used = new java.util.HashSet<>();
+        managed.values().forEach(server -> used.add(server.port()));
+        proxy.servers().all().forEach(server -> used.add(server.getInfo().address().getPort()));
         for (int port = rules.firstPort(); port <= rules.lastPort(); port++) {
-            int candidate = port;
-            boolean used = managed.values().stream().anyMatch(server -> server.port() == candidate)
-                    || proxy.servers().all().stream().anyMatch(server -> server.getInfo().address().getPort() == candidate);
-            if (!used && isFree(rules.host(), port)) {
+            if (!used.contains(port) && isFree(rules.host(), port)) {
                 return port;
             }
         }

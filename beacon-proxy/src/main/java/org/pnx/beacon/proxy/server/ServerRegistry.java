@@ -28,12 +28,23 @@ public final class ServerRegistry {
     private final Map<String, String> dynamic = new ConcurrentHashMap<>();
     /** Servers registered by pairing, kept across config reloads. */
     private final java.util.Set<String> paired = ConcurrentHashMap.newKeySet();
+    /**
+     * Every server in order, rebuilt on each change (rare): the listing is read by every network thread
+     * (routing, command lists, health checks) and must neither lock nor copy.
+     */
+    private volatile List<BackendServerImpl> snapshot = List.of();
 
     public Optional<BackendServerImpl> get(String name) {
         return Optional.ofNullable(servers.get(name.toLowerCase(Locale.ROOT)));
     }
 
-    public synchronized Collection<BackendServerImpl> all() {
+    /** Every server, in the order they were added; an unmodifiable snapshot. */
+    public Collection<BackendServerImpl> all() {
+        return snapshot;
+    }
+
+    /** Rebuilds {@link #snapshot}; under the registry's lock. */
+    private void changed() {
         List<BackendServerImpl> list = new ArrayList<>(order.size());
         for (String key : order) {
             BackendServerImpl server = servers.get(key);
@@ -41,7 +52,7 @@ public final class ServerRegistry {
                 list.add(server);
             }
         }
-        return list;
+        snapshot = List.copyOf(list);
     }
 
     public synchronized BackendServerImpl register(ServerInfo info) {
@@ -52,6 +63,7 @@ public final class ServerRegistry {
         BackendServerImpl server = new BackendServerImpl(info);
         servers.put(key, server);
         order.add(key);
+        changed();
         return server;
     }
 
@@ -63,11 +75,14 @@ public final class ServerRegistry {
     }
 
     /** Servers auto scaling added to {@code group}, in the order they were started. */
-    public synchronized List<String> dynamicMembers(String group) {
+    public List<String> dynamicMembers(String group) {
+        if (dynamic.isEmpty()) {
+            return List.of(); // without auto scaling: the common case, asked for on every routing
+        }
         List<String> members = new ArrayList<>();
-        for (String key : order) {
-            if (group.equalsIgnoreCase(dynamic.get(key))) {
-                members.add(servers.get(key).getName());
+        for (BackendServerImpl server : snapshot) {
+            if (group.equalsIgnoreCase(dynamic.get(server.getName().toLowerCase(Locale.ROOT)))) {
+                members.add(server.getName());
             }
         }
         return members;
@@ -92,7 +107,9 @@ public final class ServerRegistry {
         String key = name.toLowerCase(Locale.ROOT);
         dynamic.remove(key);
         order.remove(key);
-        return servers.remove(key) != null;
+        boolean removed = servers.remove(key) != null;
+        changed();
+        return removed;
     }
 
     /**

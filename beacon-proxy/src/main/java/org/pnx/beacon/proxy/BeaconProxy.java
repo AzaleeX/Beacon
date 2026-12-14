@@ -121,6 +121,8 @@ public final class BeaconProxy implements ProxyServer {
     private final Map<UUID, ProxiedPlayer> players = new ConcurrentHashMap<>();
     /** The same players by lower-case name, so commands, the API and the cluster find one without a scan. */
     private final Map<String, ProxiedPlayer> playersByName = new ConcurrentHashMap<>();
+    /** Authenticated players by XUID: every login looks for an older session of the same person. */
+    private final Map<String, ProxiedPlayer> playersByXuid = new ConcurrentHashMap<>();
     private final List<Channel> listeners = new ArrayList<>();
     private final AtomicBoolean shuttingDown = new AtomicBoolean();
     private final CountDownLatch stopped = new CountDownLatch(1);
@@ -449,6 +451,14 @@ public final class BeaconProxy implements ProxyServer {
         connection.setHandler(new ClientLoginHandler(this, connection));
     }
 
+    static void housekeep(String what, Runnable task) {
+        try {
+            task.run();
+        } catch (RuntimeException e) {
+            LOGGER.error("Cleaning up {} failed", what, e);
+        }
+    }
+
     private void startBackgroundTasks() {
         scheduler.repeat(null, () -> {
             ByteBuf advertisement = buildAdvertisement();
@@ -462,10 +472,11 @@ public final class BeaconProxy implements ProxyServer {
             }
         }, ADVERTISEMENT_REFRESH, ADVERTISEMENT_REFRESH);
         scheduler.repeat(null, () -> {
-            tickets.cleanup();
-            limiter.cleanup();
-            firewall.cleanup(config.firewall());
-            pairing.cleanup();
+            // Each on its own: one that fails must not leave the others' entries to pile up.
+            housekeep("transfer tickets", tickets::cleanup);
+            housekeep("login limits", limiter::cleanup);
+            housekeep("firewall", () -> firewall.cleanup(config.firewall()));
+            housekeep("pairing requests", pairing::cleanup);
         }, HOUSEKEEPING, HOUSEKEEPING);
         scheduler.repeat(null, dataStore::saveIfChanged, DATA_SAVE, DATA_SAVE);
         scheduler.repeat(null, accounts::saveIfChanged, DATA_SAVE, DATA_SAVE);
@@ -689,10 +700,17 @@ public final class BeaconProxy implements ProxyServer {
     public void addPlayer(ProxiedPlayer player) {
         players.put(player.getUniqueId(), player);
         playersByName.put(nameKey(player.getName()), player);
+        if (player.isAuthenticated() && !player.getXuid().isEmpty()) {
+            playersByXuid.put(player.getXuid(), player);
+        }
     }
 
     public void removePlayer(ProxiedPlayer player) {
         players.remove(player.getUniqueId(), player);
+        if (player.isAuthenticated() && playersByXuid.remove(player.getXuid(), player)) {
+            players.values().stream().filter(other -> other.isAuthenticated() && other.getXuid().equals(player.getXuid()))
+                    .findFirst().ifPresent(other -> playersByXuid.putIfAbsent(player.getXuid(), other));
+        }
         String key = nameKey(player.getName());
         if (playersByName.remove(key, player)) {
             // Two sessions of one name can overlap for a moment (a rejoin): keep pointing at the one left.
@@ -711,10 +729,14 @@ public final class BeaconProxy implements ProxyServer {
         if (byUuid != null) {
             return Optional.of(byUuid);
         }
-        return players.values().stream()
-                .filter(player -> (identity.authenticated() && identity.xuid().equals(player.getXuid()))
-                        || player.getName().equalsIgnoreCase(identity.name()))
-                .findFirst();
+        // Indexed: this runs for every login, and scanning every player made a login rush quadratic.
+        if (identity.authenticated() && !identity.xuid().isEmpty()) {
+            ProxiedPlayer byXuid = playersByXuid.get(identity.xuid());
+            if (byXuid != null) {
+                return Optional.of(byXuid);
+            }
+        }
+        return Optional.ofNullable(playersByName.get(nameKey(identity.name())));
     }
 
     // ------------------------------------------------------------------ internals used by sessions

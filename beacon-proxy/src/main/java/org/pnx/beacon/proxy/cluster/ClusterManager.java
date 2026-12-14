@@ -427,7 +427,8 @@ public final class ClusterManager {
                     connection.setSoTimeout((int) NODE_TIMEOUT_MILLIS);
                     socket = connection;
                     BufferedReader reader = new BufferedReader(new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8));
-                    Writer out = new OutputStreamWriter(connection.getOutputStream(), StandardCharsets.UTF_8);
+                    Writer out = new java.io.BufferedWriter(
+                            new OutputStreamWriter(connection.getOutputStream(), StandardCharsets.UTF_8), 64 * 1024);
                     JsonObject challenge = read(reader);
                     if (challenge == null) {
                         throw new IOException("no challenge");
@@ -485,8 +486,14 @@ public final class ClusterManager {
 
         private void sendLoop(Writer out) {
             try {
+                java.util.List<String> burst = new java.util.ArrayList<>();
                 while (!Thread.currentThread().isInterrupted()) {
-                    writeLine(out, outbox.take());
+                    burst.add(outbox.take());
+                    // Whatever queued up meanwhile leaves with it, in one write to the socket: a flood of
+                    // bans or tickets is one system call per burst instead of one per message.
+                    outbox.drainTo(burst, MAX_BURST - 1);
+                    writeLines(out, burst);
+                    burst.clear();
                 }
             } catch (InterruptedException e) {
                 // The link closed.
@@ -549,6 +556,17 @@ public final class ClusterManager {
             line.append((char) c);
         }
         return line.isEmpty() ? null : line.toString();
+    }
+
+    /** Messages written to a peer in one go, at most. */
+    static final int MAX_BURST = 256;
+
+    static void writeLines(Writer writer, java.util.List<String> lines) throws IOException {
+        for (String line : lines) {
+            writer.write(line);
+            writer.write('\n');
+        }
+        writer.flush();
     }
 
     private static void writeLine(Writer writer, String line) throws IOException {

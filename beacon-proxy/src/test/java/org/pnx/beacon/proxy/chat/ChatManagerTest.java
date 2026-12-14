@@ -137,4 +137,23 @@ class ChatManagerTest {
                 pattern.matcher("Noob, noobie and noobs").replaceAll("*"));
         org.junit.jupiter.api.Assertions.assertNull(ChatManager.compile(List.of()));
     }
+
+    @Test
+    void concurrentIgnoresNeverLoseAName(@TempDir Path dir) throws Exception {
+        ChatManager chat = manager(dir, settings(List.of()));
+        for (int round = 0; round < 200; round++) {
+            // Two threads: one adds then removes a name (emptying the list), the other adds another name.
+            Thread flip = Thread.ofPlatform().start(() -> {
+                chat.toggleIgnore("Alice", "Temp");
+                chat.toggleIgnore("Alice", "Temp");
+            });
+            String kept = "Kept" + round;
+            Thread add = Thread.ofPlatform().start(() -> chat.toggleIgnore("Alice", kept));
+            flip.join();
+            add.join();
+            assertTrue(chat.ignores("Alice", kept), "round " + round);
+            chat.toggleIgnore("Alice", kept);
+        }
+        assertTrue(chat.ignored("Alice").isEmpty());
+    }
 }

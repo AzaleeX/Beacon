@@ -101,6 +101,11 @@ server software, serving RakNet and NetherNet (WebRTC) players from one address.
   Prometheus: `beacon_pending_logins`.
 
 ### Changed
+- Server, command and player lookups no longer lock: the server list and the command table are published as snapshots rebuilt on each (rare) change, and every login finds an older session of the same player through an XUID index instead of scanning every player.
+- The signed backend login (which carries the skin, up to about a megabyte) is dropped once sent instead of being kept for the whole stay on each server.
+- Cluster peers receive queued messages in bursts, one write per burst instead of one flush per message.
+- Auto scaling pings every starting server at once instead of one after the other under its lock, and finds a free port in one pass.
+- The firewall's periodic cleanup copies only the expired bans, not the whole list; the allow-list check and `/msg` ignore checks no longer build streams.
 - The login sent to a server is signed on a virtual thread while the connection to it opens. It carries the player's skin, and signing it took up to 8 ms of the network thread that every other player on it shares, at each server switch.
 - Bans and unbans take the same time with 10 bans or 100 000. Before, each automatic ban during a flood copied the whole list and parsed every ban again, on a network thread.
 - A message to every linked server (shared data change, broadcast) is written as JSON once, not once per server; an API event reaches every WebSocket client from one encoded buffer.
@@ -154,6 +159,11 @@ server software, serving RakNet and NetherNet (WebRTC) players from one address.
 - Automatic chat announcements (`chat.announcements`): an existing section is reported as ignored.
 
 ### Fixed
+- The Beacon link port caps open connections at 256 and pairing requests at 16 waiting, one per connection: the port takes connections before any secret, so a script could hold thousands open or flood the console with requests.
+- A plugin whose dependency failed to enable is no longer enabled against a missing plugin.
+- Transfer tickets sent by cluster peers are capped (100,000) and checked, so a faulty peer cannot grow them without end.
+- Each housekeeping cleanup runs on its own: one that failed no longer left the others' entries to pile up.
+- `/ignore` could lose a name added at the same moment another change emptied the list.
 - Saving accounts.json no longer holds the lock that logins and disconnects need for the whole file and its disk write; two saves at once never write into the same temporary file, and a failed write (full disk) leaves no temporary file behind.
 - When Xbox Live cannot be reached to refresh its signing keys, logins keep using the keys already known for up to 24 hours instead of being refused; one refresh waits 5 s at most (it was 20 s per attempt, three attempts, with every login waiting).
 - Shared data holds at most 10 000 keys; a plugin writing a new key per event can no longer grow it without end.
