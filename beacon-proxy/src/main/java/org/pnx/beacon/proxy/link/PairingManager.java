@@ -141,6 +141,8 @@ public final class PairingManager {
      */
     /** Pairing requests waiting for an operator, at most. */
     static final int MAX_PENDING = 16;
+    /** Per address, so one machine cannot take every place in the queue. */
+    static final int MAX_PENDING_PER_ADDRESS = 2;
     private static final org.pnx.beacon.proxy.util.LogLimiter REQUESTS = new org.pnx.beacon.proxy.util.LogLimiter(10);
 
     public void handle(LinkServer.Session session, String name, int port, String software) {
@@ -167,6 +169,13 @@ public final class PairingManager {
         // so a script cannot fill the console (and the memory) with requests.
         if (pending.values().stream().anyMatch(other -> other.session() == session)) {
             session.refuse("a pairing request of this connection already waits for an answer");
+            return;
+        }
+        if (pending.values().stream().filter(other -> other.address().equals(address)).count()
+                >= MAX_PENDING_PER_ADDRESS) {
+            REQUESTS.warn(LOGGER, "Refused a pairing request from {}:{}: {} requests from that address already "
+                    + "wait for an answer", address, port, MAX_PENDING_PER_ADDRESS);
+            session.refuse("this address already has pairing requests waiting for an answer; try again later");
             return;
         }
         if (pending.size() >= MAX_PENDING) {

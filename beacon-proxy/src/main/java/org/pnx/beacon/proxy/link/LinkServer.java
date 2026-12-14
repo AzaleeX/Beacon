@@ -68,11 +68,14 @@ public final class LinkServer implements Messenger {
     /** Bytes waiting to be sent to one server before its link is considered stuck. */
     static final long MAX_BACKLOG = 16L * 1024 * 1024;
     /**
-     * Connections open at once, linked or not: the port takes connections before they prove the secret
-     * (pairing does not need it), so without a cap anyone could hold thousands of them open.
+     * Connections that have not proved the secret yet (pairing ones included), in all and per address: the
+     * port takes connections before any secret, so without a cap anyone could hold thousands open. Linked
+     * servers do not count, so a flood of idle connections cannot keep the real servers out, and one
+     * address cannot use up the room of the others.
      */
-    static final int MAX_CONNECTIONS = 256;
-    private final java.util.concurrent.atomic.AtomicInteger open = new java.util.concurrent.atomic.AtomicInteger();
+    static final int MAX_UNVERIFIED = 256;
+    static final int MAX_UNVERIFIED_PER_ADDRESS = 4;
+    private final UnverifiedSlots unverified = new UnverifiedSlots(MAX_UNVERIFIED, MAX_UNVERIFIED_PER_ADDRESS);
 
     private final BeaconProxy proxy;
     private final SharedDataStore data;
@@ -105,20 +108,23 @@ public final class LinkServer implements Messenger {
                 .childHandler(new ChannelInitializer<SocketChannel>() {
                     @Override
                     protected void initChannel(SocketChannel channel) {
-                        if (open.incrementAndGet() > MAX_CONNECTIONS) {
-                            open.decrementAndGet();
-                            REFUSALS.warn(LOGGER, "Beacon link: more than {} connections at once, refusing {}",
-                                    MAX_CONNECTIONS, channel.remoteAddress());
+                        java.net.InetAddress address = channel.remoteAddress() == null ? null
+                                : channel.remoteAddress().getAddress();
+                        if (!unverified.tryAcquire(address)) {
+                            REFUSALS.warn(LOGGER, "Beacon link: too many connections waiting to prove the secret "
+                                    + "(at most {} from one address, {} in all), refusing {}",
+                                    MAX_UNVERIFIED_PER_ADDRESS, MAX_UNVERIFIED, channel.remoteAddress());
                             channel.close();
                             return;
                         }
-                        channel.closeFuture().addListener(closed -> open.decrementAndGet());
+                        Session session = new Session(address);
+                        channel.closeFuture().addListener(closed -> session.releaseSlot());
                         channel.pipeline()
                                 .addLast(new IdleStateHandler(IDLE_SECONDS, 0, 0))
                                 .addLast(new LineBasedFrameDecoder(MAX_LINE))
                                 .addLast(new StringDecoder(StandardCharsets.UTF_8))
                                 .addLast(new StringEncoder(StandardCharsets.UTF_8))
-                                .addLast(new Session());
+                                .addLast(session);
                     }
                 })
                 .bind(new InetSocketAddress(settings.host(), settings.port()))
@@ -230,8 +236,21 @@ public final class LinkServer implements Messenger {
     final class Session extends SimpleChannelInboundHandler<String> {
 
         private final String nonce = LinkAuth.newNonce();
+        private final java.net.InetAddress address;
+        private final java.util.concurrent.atomic.AtomicBoolean slotHeld = new java.util.concurrent.atomic.AtomicBoolean(true);
         private ChannelHandlerContext ctx;
         private BackendServerImpl server;
+
+        Session(java.net.InetAddress address) {
+            this.address = address;
+        }
+
+        /** Gives back the unverified slot, once: when the secret is proved, or when the connection closes. */
+        void releaseSlot() {
+            if (slotHeld.compareAndSet(true, false)) {
+                unverified.release(address);
+            }
+        }
 
         @Override
         public void channelActive(ChannelHandlerContext ctx) {
@@ -328,6 +347,7 @@ public final class LinkServer implements Messenger {
                 return;
             }
             server = match.get();
+            releaseSlot(); // proved the secret: no longer counts against the unverified caps
             pairing.relocate(this, server, port);
             server.setSoftware(string(hello, "software"));
             Session previous = sessions.put(key(server.getName()), this);

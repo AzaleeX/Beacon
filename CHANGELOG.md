@@ -159,7 +159,7 @@ server software, serving RakNet and NetherNet (WebRTC) players from one address.
 - Automatic chat announcements (`chat.announcements`): an existing section is reported as ignored.
 
 ### Fixed
-- The Beacon link port caps open connections at 256 and pairing requests at 16 waiting, one per connection: the port takes connections before any secret, so a script could hold thousands open or flood the console with requests.
+- The Beacon link port caps connections that have not proved the secret yet at 4 per address and 256 in all, and pairing requests at one per connection, 2 per address and 16 waiting: the port takes connections before any secret, so a script could hold thousands open or flood the console with requests. Linked servers do not count against the caps, so such a flood cannot keep them out.
 - A plugin whose dependency failed to enable is no longer enabled against a missing plugin.
 - Transfer tickets sent by cluster peers are capped (100,000) and checked, so a faulty peer cannot grow them without end.
 - Each housekeeping cleanup runs on its own: one that failed no longer left the others' entries to pile up.
