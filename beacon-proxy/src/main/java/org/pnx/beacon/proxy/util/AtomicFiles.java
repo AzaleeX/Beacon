@@ -33,15 +33,20 @@ public final class AtomicFiles {
         if (parent != null) {
             Files.createDirectories(parent);
         }
-        Path temporary = target.resolveSibling(target.getFileName() + ".tmp");
+        // A name of its own: two saves of one file at once must not write into the same temporary file.
+        Path temporary = target.resolveSibling(target.getFileName() + "."
+                + Long.toHexString(java.util.concurrent.ThreadLocalRandom.current().nextLong()) + ".tmp");
         ByteBuffer bytes = StandardCharsets.UTF_8.encode(text);
-        try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.CREATE, StandardOpenOption.WRITE,
-                StandardOpenOption.TRUNCATE_EXISTING)) {
+        try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
             while (bytes.hasRemaining()) {
                 channel.write(bytes);
             }
             // Without this the rename can reach the disk before the data: an empty file after a power cut.
             channel.force(true);
+        } catch (IOException | RuntimeException e) {
+            // A full disk: the half-written copy goes, the old file stays as it was.
+            Files.deleteIfExists(temporary);
+            throw e;
         }
         replace(temporary, target);
     }

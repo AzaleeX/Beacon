@@ -25,7 +25,39 @@ class AtomicFilesTest {
         try (Stream<Path> files = Files.list(file.getParent())) {
             assertEquals(1, files.count());
         }
-        assertFalse(Files.exists(file.resolveSibling("bans.json.tmp")));
+        try (var files = Files.list(file.getParent())) {
+            assertFalse(files.anyMatch(f -> f.getFileName().toString().endsWith(".tmp")));
+        }
+    }
+
+    @Test
+    void concurrentSavesOfOneFileNeverMixOrFail() throws Exception {
+        Path file = directory.resolve("accounts.json");
+        int writers = 8;
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(writers);
+        try {
+            java.util.List<java.util.concurrent.Future<?>> runs = new java.util.ArrayList<>();
+            for (int w = 0; w < writers; w++) {
+                String text = Character.toString('a' + w).repeat(200_000);
+                runs.add(pool.submit(() -> {
+                    for (int i = 0; i < 10; i++) {
+                        AtomicFiles.writeString(file, text);
+                    }
+                    return null;
+                }));
+            }
+            for (var run : runs) {
+                run.get();
+            }
+        } finally {
+            pool.shutdown();
+        }
+        String result = Files.readString(file);
+        assertEquals(200_000, result.length());
+        assertEquals(1, result.chars().distinct().count(), "one writer's whole copy, never a mix");
+        try (var files = Files.list(directory)) {
+            assertFalse(files.anyMatch(f -> f.getFileName().toString().endsWith(".tmp")));
+        }
     }
 
     @Test

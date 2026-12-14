@@ -193,4 +193,44 @@ class FirewallTest {
         assertFalse(Files.readString(file).contains("198.51.100.0/24"));
         database.close();
     }
+
+    @Test
+    void aFloodOfAutomaticBansStaysCheap(@TempDir Path dir) throws Exception {
+        AtomicLong now = new AtomicLong(1_000_000);
+        Firewall firewall = new Firewall(dir.resolve("firewall.json"), now::get);
+        firewall.banPlayer("Griefer", "2535", null, "grief", "staff");
+        firewall.banAddress(IpRange.parse("10.9.0.0/16").orElseThrow(), null, "range", "staff", false);
+        int count = 100_000;
+        long start = System.nanoTime();
+        for (int i = 0; i < count; i++) {
+            byte[] address = {(byte) 100, (byte) (i >> 16), (byte) (i >> 8), (byte) i};
+            firewall.banAddress(IpRange.of(InetAddress.getByAddress(address)), Duration.ofSeconds(60), "flood",
+                    "Firewall", true);
+        }
+        long millis = (System.nanoTime() - start) / 1_000_000;
+        assertTrue(millis < 5_000, count + " automatic bans took " + millis + " ms");
+        assertEquals(count + 2, firewall.size());
+
+        assertTrue(firewall.findBan(InetAddress.getByAddress(new byte[]{100, 0, 1, 2})).isPresent());
+        assertTrue(firewall.findBan(InetAddress.getByName("10.9.3.4")).isPresent(), "ranges still apply");
+        assertTrue(firewall.findBan("griefer", null).isPresent(), "player bans still apply");
+        assertFalse(firewall.findBan(InetAddress.getByName("192.0.2.1")).isPresent());
+
+        // Banning the same address again replaces its ban rather than adding one.
+        firewall.banAddress(IpRange.of(InetAddress.getByAddress(new byte[]{100, 0, 1, 2})), null, "again", "staff", false);
+        assertEquals(count + 2, firewall.size());
+        assertTrue(firewall.findBan(InetAddress.getByAddress(new byte[]{100, 0, 1, 2})).orElseThrow().isPermanent());
+
+        assertTrue(firewall.unban("100.0.1.2"));
+        assertFalse(firewall.findBan(InetAddress.getByAddress(new byte[]{100, 0, 1, 2})).isPresent());
+        assertTrue(firewall.unban("10.9.0.0/16"));
+        assertFalse(firewall.findBan(InetAddress.getByName("10.9.3.4")).isPresent());
+        assertTrue(firewall.unban("Griefer"));
+        assertFalse(firewall.findBan("griefer", null).isPresent());
+
+        now.addAndGet(61_000);
+        firewall.cleanup(AUTO_BAN);
+        assertEquals(0, firewall.size(), "expired bans are dropped");
+        firewall.close();
+    }
 }

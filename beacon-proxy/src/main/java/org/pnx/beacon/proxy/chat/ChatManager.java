@@ -359,13 +359,28 @@ public final class ChatManager {
 
     // ------------------------------------------------------------------ private messages
 
-    /** Toggles whether {@code player} ignores {@code other}; true when they now ignore them. */
+    /** Names one player may ignore at most; each is kept in chat.json. */
+    public static final int MAX_IGNORED = 100;
+    /** Longest name /ignore takes: gamertags are 16 characters, with a #1234 suffix for new ones. */
+    public static final int MAX_NAME_LENGTH = 32;
+
+    /**
+     * Toggles whether {@code player} ignores {@code other}; true when they now ignore them.
+     *
+     * @throws IllegalArgumentException when {@code other} cannot be a player name, or {@code player} already
+     *                                  ignores {@link #MAX_IGNORED} names
+     */
     public boolean toggleIgnore(String player, String other) {
+        if (other.isBlank() || other.length() > MAX_NAME_LENGTH || other.indexOf('§') >= 0) {
+            throw new IllegalArgumentException("not a player name");
+        }
         Set<String> ignored = ignores.computeIfAbsent(key(player), ignoredKey -> ConcurrentHashMap.newKeySet());
         boolean now;
         // Names are kept as typed (shown by /ignore list) and compared without case.
         if (ignored.removeIf(name -> name.equalsIgnoreCase(other))) {
             now = false;
+        } else if (ignored.size() >= MAX_IGNORED) {
+            throw new IllegalArgumentException("you already ignore " + MAX_IGNORED + " players");
         } else {
             ignored.add(other);
             now = true;

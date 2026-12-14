@@ -101,6 +101,10 @@ server software, serving RakNet and NetherNet (WebRTC) players from one address.
   Prometheus: `beacon_pending_logins`.
 
 ### Changed
+- The login sent to a server is signed on a virtual thread while the connection to it opens. It carries the player's skin, and signing it took up to 8 ms of the network thread that every other player on it shares, at each server switch.
+- Bans and unbans take the same time with 10 bans or 100 000. Before, each automatic ban during a flood copied the whole list and parsed every ban again, on a network thread.
+- A message to every linked server (shared data change, broadcast) is written as JSON once, not once per server; an API event reaches every WebSocket client from one encoded buffer.
+- A player's place in a queue is counted instead of sorting the whole line at each join.
 - A server switch skips its reachability ping when the target's Beacon link reported in the last 5 seconds (Beacon-PNX reports every 2): about 35 ms less per switch, more for a NetherNet server, whose check is an HTTP probe.
 - Permission checks use an index built once per configuration (operators, defaults, group members) instead of scanning every group's member list on each check; checks run several times per chat message and once per command whenever a server sends its command list.
 - Database: a batch of rows is one transaction (SQLite synced the disk once per row); MySQL sends batches as one statement and gives up after 5 s to connect or 30 s on a query instead of blocking the save thread; SQLite waits up to 5 s on a lock and syncs less often in WAL mode, still crash-safe.
@@ -150,6 +154,11 @@ server software, serving RakNet and NetherNet (WebRTC) players from one address.
 - Automatic chat announcements (`chat.announcements`): an existing section is reported as ignored.
 
 ### Fixed
+- Saving accounts.json no longer holds the lock that logins and disconnects need for the whole file and its disk write; two saves at once never write into the same temporary file, and a failed write (full disk) leaves no temporary file behind.
+- When Xbox Live cannot be reached to refresh its signing keys, logins keep using the keys already known for up to 24 hours instead of being refused; one refresh waits 5 s at most (it was 20 s per attempt, three attempts, with every login waiting).
+- Shared data holds at most 10 000 keys; a plugin writing a new key per event can no longer grow it without end.
+- What a server shows that the next one does not remove (player list entries, boss bars, scoreboard objectives) is remembered up to a limit, like entities already were.
+- `/ignore` refuses names that cannot be player names and lists longer than 100 names.
 - Data files (bans, accounts, mutes, maintenance, shared data, paired servers, config.yml from the setup wizard) are forced to disk before replacing the old file, so a power cut never leaves an empty one; `paired-servers.json` was not even replaced atomically. A rename blocked for a moment by an antivirus on Windows is retried.
 - Saving maintenance and paired servers no longer runs on a network thread (a command's or the Beacon link's): it happens in the background, merged when several changes come at once, and is finished when the proxy stops.
 - A database error on a working connection (a bad statement) no longer closes and reopens the connection as if it were lost.

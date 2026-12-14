@@ -119,10 +119,15 @@ public final class Crypto {
 
     /** Signs {@code claims} as an ES384 JWT whose {@code x5u} header carries the signer's public key. */
     public static String sign(KeyPair keyPair, Map<String, ?> claims) {
+        return sign(keyPair, encodePublicKey(keyPair.getPublic()), claims);
+    }
+
+    /** {@link #sign(KeyPair, Map)} with the public key already encoded, for a key that signs often. */
+    public static String sign(KeyPair keyPair, String encodedPublicKey, Map<String, ?> claims) {
         try {
             JsonWebSignature jws = new JsonWebSignature();
             jws.setAlgorithmHeaderValue(JWT_ALGORITHM);
-            jws.setHeader(HeaderParameterNames.X509_URL, encodePublicKey(keyPair.getPublic()));
+            jws.setHeader(HeaderParameterNames.X509_URL, encodedPublicKey);
             jws.setPayload(JsonUtil.toJson(claims));
             jws.setKey(keyPair.getPrivate());
             return jws.getCompactSerialization();

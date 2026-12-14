@@ -151,7 +151,17 @@ public final class ApiServer {
         event.put("type", type);
         event.put("time", System.currentTimeMillis());
         event.put("data", data);
-        String json = gson.toJson(event);
+        // Encoded once and shared by every client: each frame only takes a reference to the same bytes.
+        io.netty.buffer.ByteBuf json = io.netty.buffer.Unpooled.copiedBuffer(gson.toJson(event),
+                java.nio.charset.StandardCharsets.UTF_8);
+        try {
+            sendToSockets(json);
+        } finally {
+            json.release();
+        }
+    }
+
+    private void sendToSockets(io.netty.buffer.ByteBuf json) {
         for (Channel socket : sockets) {
             // A dashboard that stopped reading would make every event queue up for it without limit.
             io.netty.channel.ChannelOutboundBuffer backlog = socket.unsafe().outboundBuffer();
@@ -161,7 +171,7 @@ public final class ApiServer {
                 socket.close();
                 continue;
             }
-            socket.writeAndFlush(new TextWebSocketFrame(json));
+            socket.writeAndFlush(new TextWebSocketFrame(json.retainedDuplicate()));
         }
     }
 

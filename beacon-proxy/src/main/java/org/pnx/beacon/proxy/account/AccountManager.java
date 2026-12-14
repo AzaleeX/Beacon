@@ -202,17 +202,37 @@ public final class AccountManager {
         }
     }
 
+    /** One save at a time (the timer's and the final one): an older copy must never land after a newer one. */
+    private final Object saveLock = new Object();
+
     public void saveIfChanged() {
-        if (!dirty.getAndSet(false)) {
-            return;
+        synchronized (saveLock) {
+            if (!dirty.getAndSet(false)) {
+                return;
+            }
+            if (database.enabled()) {
+                saveAccountsToDatabase();
+                return;
+            }
+            write(accountsFile, gson.toJson(snapshot()));
         }
-        if (database.enabled()) {
-            saveAccountsToDatabase();
-            return;
+    }
+
+    /**
+     * Every account as JSON, each one copied under the guard of the mutations: logins and disconnects
+     * (which update accounts) wait for one account at most, never for the whole file and its disk write.
+     */
+    com.google.gson.JsonObject snapshot() {
+        com.google.gson.JsonObject all = new com.google.gson.JsonObject();
+        for (String key : new java.util.TreeSet<>(accounts.keySet())) {
+            Account account = accounts.get(key);
+            if (account != null) {
+                synchronized (accounts) {
+                    all.add(key, gson.toJsonTree(account));
+                }
+            }
         }
-        synchronized (accounts) {
-            write(accountsFile, gson.toJson(new java.util.TreeMap<>(accounts)));
-        }
+        return all;
     }
 
     /** Only the accounts touched since the last save are written back, on a single connection. */

@@ -84,7 +84,7 @@ public final class LinkServer implements Messenger {
             JsonObject update = message("data_update");
             update.addProperty("key", key);
             update.addProperty("value", value);
-            sessions.values().forEach(session -> session.send(update));
+            sendToAll(update, null);
         });
     }
 
@@ -146,8 +146,7 @@ public final class LinkServer implements Messenger {
 
     @Override
     public int broadcast(String channel, String payload) {
-        JsonObject message = messageFor(channel, payload, "proxy");
-        sessions.values().forEach(session -> session.send(message));
+        sendToAll(messageFor(channel, payload, "proxy"), null);
         return sessions.size();
     }
 
@@ -171,6 +170,22 @@ public final class LinkServer implements Messenger {
     /** Pairing requests of plugins without a secret, for the {@code pair} command. */
     public PairingManager pairing() {
         return pairing;
+    }
+
+    /**
+     * Sends {@code message} to every linked server but {@code except}: written as JSON once, not once per
+     * server (shared data changes and broadcasts reach every server).
+     */
+    private void sendToAll(JsonObject message, Session except) {
+        if (sessions.isEmpty()) {
+            return;
+        }
+        String line = gson.toJson(message) + "\n";
+        for (Session session : sessions.values()) {
+            if (session != except) {
+                session.sendLine(line);
+            }
+        }
     }
 
     private static JsonObject message(String type) {
@@ -214,6 +229,10 @@ public final class LinkServer implements Messenger {
         }
 
         void send(JsonObject message) {
+            sendLine(gson.toJson(message) + "\n");
+        }
+
+        void sendLine(String line) {
             if (ctx == null || !ctx.channel().isActive()) {
                 return;
             }
@@ -228,7 +247,7 @@ public final class LinkServer implements Messenger {
                 ctx.close();
                 return;
             }
-            ctx.writeAndFlush(gson.toJson(message) + "\n");
+            ctx.writeAndFlush(line);
         }
 
         @Override
@@ -332,8 +351,7 @@ public final class LinkServer implements Messenger {
                 proxy.getEventManager().fire(new ServerMessageEvent(server, channel, payload));
             } else if (target.equals("*")) {
                 proxy.getEventManager().fire(new ServerMessageEvent(server, channel, payload));
-                JsonObject message = messageFor(channel, payload, server.getName());
-                sessions.values().stream().filter(session -> session != this).forEach(session -> session.send(message));
+                sendToAll(messageFor(channel, payload, server.getName()), this);
             } else {
                 LinkServer.this.send(target, channel, payload, server.getName());
             }

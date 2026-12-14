@@ -44,6 +44,10 @@ final class WorldTracker {
 
     /** More entities than any client shows at once: past it the oldest are forgotten. */
     static final int MAX_ENTITIES = 16_384;
+    /** Player list entries, boss bars and objectives kept at most, for the same reason. */
+    static final int MAX_LISTED = 16_384;
+    static final int MAX_BOSS_BARS = 1_024;
+    static final int MAX_OBJECTIVES = 1_024;
 
     private final Set<Long> entities = new LinkedHashSet<>();
     private final Set<UUID> listed = new LinkedHashSet<>();
@@ -77,7 +81,7 @@ final class WorldTracker {
             case PlayerListPacket list -> {
                 for (PlayerListEntry entry : list.getEntries()) {
                     if (entry instanceof PlayerListAddEntry add) {
-                        listed.add(add.getUuid());
+                        addBounded(listed, add.getUuid(), MAX_LISTED);
                     } else if (entry instanceof PlayerListRemoveEntry remove) {
                         listed.remove(remove.getUuid());
                     }
@@ -85,13 +89,13 @@ final class WorldTracker {
             }
             case BossEventPacket boss -> {
                 switch (boss.getEventType()) {
-                    case ADD -> bossBars.add(boss.getTargetActorID());
+                    case ADD -> addBounded(bossBars, boss.getTargetActorID(), MAX_BOSS_BARS);
                     case REMOVE -> bossBars.remove(boss.getTargetActorID());
                     default -> {
                     }
                 }
             }
-            case SetDisplayObjectivePacket display -> objectives.add(display.getObjectiveName());
+            case SetDisplayObjectivePacket display -> addBounded(objectives, display.getObjectiveName(), MAX_OBJECTIVES);
             case RemoveObjectivePacket remove -> objectives.remove(remove.getObjectiveName());
             case MobEffectPacket effect -> {
                 if (effect.getTargetRuntimeID() == clientRuntimeId) {
@@ -114,12 +118,22 @@ final class WorldTracker {
     }
 
     private void addEntity(long id) {
-        if (entities.add(id) && entities.size() > MAX_ENTITIES) {
+        addBounded(entities, id, MAX_ENTITIES);
+    }
+
+    /** Adds {@code value}, forgetting the oldest entry past {@code max}. */
+    private static <T> void addBounded(Set<T> set, T value, int max) {
+        if (set.add(value) && set.size() > max) {
             // The oldest first: a server that never removes what it adds cannot grow this without end.
-            var oldest = entities.iterator();
+            var oldest = set.iterator();
             oldest.next();
             oldest.remove();
         }
+    }
+
+    /** Sizes of what is remembered, for tests. */
+    int[] sizes() {
+        return new int[]{entities.size(), listed.size(), bossBars.size(), objectives.size(), effects.size()};
     }
 
     /** Packets that take the previous server's things off the screen, then forget them. */

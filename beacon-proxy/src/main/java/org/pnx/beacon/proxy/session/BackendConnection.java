@@ -91,7 +91,8 @@ public final class BackendConnection implements PacketHandler {
 
     private final BackendServerImpl server;
     private final ProtocolCodecs.Codecs codecs;
-    private final LoginPacket login;
+    /** Signed off the event loop while the connection opens; sent once the server asks for it. */
+    private final CompletableFuture<LoginPacket> login;
     private final PrivateKey loginKey;
     private final OperatorIdentity netherIdentity;
     private final EventLoop eventLoop;
@@ -101,7 +102,7 @@ public final class BackendConnection implements PacketHandler {
     private State state = State.CONNECTING;
     private ScheduledFuture<?> loginTimeout;
 
-    private BackendConnection(BackendServerImpl server, ProtocolCodecs.Codecs codecs, LoginPacket login,
+    private BackendConnection(BackendServerImpl server, ProtocolCodecs.Codecs codecs, CompletableFuture<LoginPacket> login,
                               PrivateKey loginKey, OperatorIdentity netherIdentity, EventLoop eventLoop,
                               Listener listener) {
         this.server = server;
@@ -121,7 +122,7 @@ public final class BackendConnection implements PacketHandler {
      *                       carry the key {@code login} is signed with, as the server compares the two.
      *                       Unused (may be null) for RakNet servers
      */
-    static BackendConnection open(BackendServerImpl server, ProtocolCodecs.Codecs codecs, LoginPacket login,
+    static BackendConnection open(BackendServerImpl server, ProtocolCodecs.Codecs codecs, CompletableFuture<LoginPacket> login,
                                   PrivateKey loginKey, OperatorIdentity netherIdentity, EventLoop eventLoop,
                                   NetworkTransport transport, int connectTimeoutMillis, Listener listener) {
         BackendConnection backend = new BackendConnection(server, codecs, login, loginKey, netherIdentity, eventLoop,
@@ -237,6 +238,26 @@ public final class BackendConnection implements PacketHandler {
         }
     }
 
+    /** Sends the login now when it is signed already, else as soon as it is (on the event loop). */
+    private void sendLogin() {
+        LoginPacket ready = login.getNow(null);
+        if (ready != null) {
+            connection.sendImmediately(ready);
+            return;
+        }
+        login.whenCompleteAsync((packet, error) -> {
+            if (state != State.LOGIN) {
+                return; // closed or failed meanwhile
+            }
+            if (error != null) {
+                LOGGER.warn("Cannot sign the login for {}", server.getName(), error);
+                fail("cannot sign the login");
+            } else {
+                connection.sendImmediately(packet);
+            }
+        }, eventLoop);
+    }
+
     @Override
     public void handle(BedrockPacketWrapper wrapper) throws GeneralSecurityException {
         BedrockPacket packet = wrapper.getPacket();
@@ -245,7 +266,7 @@ public final class BackendConnection implements PacketHandler {
                 if (packet instanceof NetworkSettingsPacket settings) {
                     connection.setCompression(settings.getCompressionAlgorithm());
                     state = State.LOGIN;
-                    connection.sendImmediately(login);
+                    sendLogin();
                 } else if (packet instanceof PlayStatusPacket status) {
                     fail("server refused the version: " + status.getStatus());
                 } else if (packet instanceof DisconnectPacket disconnect) {

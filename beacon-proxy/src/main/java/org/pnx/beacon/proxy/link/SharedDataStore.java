@@ -31,6 +31,11 @@ public final class SharedDataStore implements DataStore {
     /** Keeps the store a place for small shared state, not a database. */
     static final int MAX_KEY_LENGTH = 256;
     static final int MAX_VALUE_LENGTH = 64 * 1024;
+    /**
+     * Keys the store holds at most: a plugin writing a new key per player or per event would otherwise grow
+     * the file, the memory and every linked server's copy without end.
+     */
+    static final int MAX_KEYS = 10_000;
 
     private final Path file;
     private final Gson gson = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
@@ -90,6 +95,10 @@ public final class SharedDataStore implements DataStore {
 
     /** A change made on another proxy: stored and passed to the linked servers, not sent back. */
     public void applyRemote(String key, String value) {
+        if (value != null && !values.containsKey(key) && values.size() >= MAX_KEYS) {
+            LOGGER.warn("Shared data is full ({} keys): the key {} set on another proxy is not kept", MAX_KEYS, key);
+            return;
+        }
         boolean changed = value == null ? values.remove(key) != null : !value.equals(values.put(key, value));
         if (changed) {
             dirty.set(true);
@@ -109,6 +118,9 @@ public final class SharedDataStore implements DataStore {
             return;
         }
         check(key, value);
+        if (!values.containsKey(key) && values.size() >= MAX_KEYS) {
+            throw new IllegalArgumentException("shared data is full (" + MAX_KEYS + " keys): remove keys before adding new ones");
+        }
         if (!value.equals(values.put(key, value))) {
             dirty.set(true);
             listener.accept(key, value);

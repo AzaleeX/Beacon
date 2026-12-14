@@ -271,7 +271,7 @@ public final class MojangAuthenticator {
                 String jwksUri = openId.get("jwks_uri").getAsString();
 
                 tokenConsumer = new JwtConsumerBuilder()
-                        .setVerificationKeyResolver(new HttpsJwksVerificationKeyResolver(new HttpsJwks(jwksUri)))
+                        .setVerificationKeyResolver(new HttpsJwksVerificationKeyResolver(signingKeys(jwksUri)))
                         .setRequireExpirationTime()
                         .setRequireSubject()
                         .setAllowedClockSkewInSeconds((int) CLOCK_SKEW_SECONDS)
@@ -289,6 +289,27 @@ public final class MojangAuthenticator {
                 throw new AuthException(AuthException.Kind.SERVICE_UNAVAILABLE, "interrupted", e);
             }
         }
+    }
+
+    /** Seconds the last signing keys stay in use while Xbox Live cannot be reached to refresh them. */
+    static final long KEEP_KEYS_ON_OUTAGE_SECONDS = 24 * 60 * 60;
+    /** How long one refresh of the keys may take: every login waits on it. */
+    static final int KEYS_TIMEOUT_MILLIS = 5_000;
+
+    /**
+     * The service's signing keys, refreshed when their cache expires. An outage of Xbox Live then keeps the
+     * keys already known (24 h) instead of refusing every login, and a slow answer costs 5 s once rather than
+     * 20 s per attempt, three attempts, while every login waits.
+     */
+    static HttpsJwks signingKeys(String jwksUri) {
+        org.jose4j.http.Get get = new org.jose4j.http.Get();
+        get.setConnectTimeout(KEYS_TIMEOUT_MILLIS);
+        get.setReadTimeout(KEYS_TIMEOUT_MILLIS);
+        get.setRetries(1);
+        HttpsJwks keys = new HttpsJwks(jwksUri);
+        keys.setSimpleHttpGet(get);
+        keys.setRetainCacheOnErrorDuration(KEEP_KEYS_ON_OUTAGE_SECONDS);
+        return keys;
     }
 
     private JsonObject getJson(String url) throws IOException, InterruptedException {

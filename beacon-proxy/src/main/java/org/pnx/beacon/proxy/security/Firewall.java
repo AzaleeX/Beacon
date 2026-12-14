@@ -78,22 +78,25 @@ public final class Firewall {
     private final LongSupplier clock;
     private final Gson gson = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
     private final Gson compact = new Gson();
-    private final List<Ban> bans = new CopyOnWriteArrayList<>();
+    /**
+     * Every ban by type and target, oldest first; changed under {@link #lock} only. A ban or unban costs the
+     * same with 10 bans or 100 000: a flood bans addresses one after the other, on network threads.
+     */
+    private final java.util.LinkedHashMap<String, Ban> bans = new java.util.LinkedHashMap<>();
+    private final Object lock = new Object();
     private final List<IpRange> allow = new CopyOnWriteArrayList<>();
     /**
-     * Address bans parsed once: single addresses by address, wider ranges in a list. Rebuilt on every change
-     * of {@link #bans}, so the check done for every new connection never parses a ban again.
+     * Bans of single addresses, by address, and the others (ranges, players) in small lists replaced on change:
+     * the check done for every new connection never parses a ban and never takes the lock.
      */
-    private volatile AddressIndex index = AddressIndex.EMPTY;
+    private final Map<InetAddress, Ban> singleIndex = new ConcurrentHashMap<>();
+    private volatile List<Map.Entry<IpRange, Ban>> rangeIndex = List.of();
+    private volatile List<Ban> playerIndex = List.of();
     /** Writes automatic bans off the caller's thread (a network thread in a flood), in order. */
     private final java.util.concurrent.ExecutorService writer = java.util.concurrent.Executors.newSingleThreadExecutor(
             Thread.ofPlatform().name("beacon-firewall-writer").daemon(true).factory());
     private final java.util.concurrent.atomic.AtomicBoolean fileSavePending = new java.util.concurrent.atomic.AtomicBoolean();
 
-    private record AddressIndex(Map<InetAddress, Ban> single, List<Map.Entry<IpRange, Ban>> ranges,
-                                List<Ban> players) {
-        static final AddressIndex EMPTY = new AddressIndex(Map.of(), List.of(), List.of());
-    }
     private SqlDatabase database = SqlDatabase.disabled();
     private final Map<InetAddress, Deque<Long>> violations = new ConcurrentHashMap<>();
     /** Told about bans set or lifted by hand here, not about automatic ones nor those from another proxy. */
@@ -125,8 +128,10 @@ public final class Firewall {
             State state = gson.fromJson(Files.readString(file, StandardCharsets.UTF_8), State.class);
             if (state != null) {
                 if (state.bans() != null) {
-                    state.bans().stream().filter(ban -> ban != null && ban.type() != null && ban.target() != null)
-                            .forEach(bans::add);
+                    synchronized (lock) {
+                        state.bans().stream().filter(ban -> ban != null && ban.type() != null && ban.target() != null)
+                                .forEach(this::putLocked);
+                    }
                 }
                 if (state.allow() != null) {
                     state.allow().forEach(entry -> IpRange.parse(entry).ifPresent(allow::add));
@@ -138,7 +143,6 @@ public final class Firewall {
         if (database.enabled()) {
             loadBansFromDatabase();
         }
-        reindex();
     }
 
     /**
@@ -148,17 +152,26 @@ public final class Firewall {
     private void loadBansFromDatabase() {
         Map<String, String> rows = database.read("beacon_bans");
         if (rows.isEmpty()) {
-            if (!bans.isEmpty()) {
+            List<Ban> fromFile;
+            synchronized (lock) {
+                fromFile = List.copyOf(bans.values());
+            }
+            if (!fromFile.isEmpty()) {
                 Map<String, String> imported = new HashMap<>();
-                bans.forEach(ban -> imported.put(rowId(ban), compact.toJson(ban)));
+                fromFile.forEach(ban -> imported.put(rowId(ban), compact.toJson(ban)));
                 database.upsertAll("beacon_bans", imported);
-                LOGGER.info("{} ban(s) imported from firewall.json into the database", bans.size());
+                LOGGER.info("{} ban(s) imported from firewall.json into the database", fromFile.size());
             }
             return;
         }
         // The database is the source of truth: anything left from the JSON files is dropped here,
         // or a ban lifted elsewhere (its row deleted) would come back from the stale file.
-        bans.clear();
+        synchronized (lock) {
+            bans.clear();
+            singleIndex.clear();
+            rangeIndex = List.of();
+            playerIndex = List.of();
+        }
         rows.forEach((key, json) -> {
             try {
                 Ban ban = compact.fromJson(json, Ban.class);
@@ -166,9 +179,9 @@ public final class Firewall {
                     LOGGER.warn("Ignoring a damaged database ban row {}", key);
                     return;
                 }
-                bans.removeIf(existing -> existing.type() == ban.type()
-                        && existing.target().equalsIgnoreCase(ban.target()));
-                bans.add(ban);
+                synchronized (lock) {
+                    putLocked(ban);
+                }
             } catch (RuntimeException e) {
                 LOGGER.warn("Ignoring a damaged database ban row {}: {}", key, e.getMessage());
             }
@@ -189,7 +202,10 @@ public final class Firewall {
      * keeps only the allow list, so its stale bans are never re-read (see {@link #loadBansFromDatabase}).
      */
     private synchronized void save() {
-        List<Ban> fileBans = database.enabled() ? List.of() : List.copyOf(bans);
+        List<Ban> fileBans;
+        synchronized (lock) {
+            fileBans = database.enabled() ? List.of() : List.copyOf(bans.values());
+        }
         State state = new State(fileBans, allow.stream().map(IpRange::toString).toList());
         try {
             org.pnx.beacon.proxy.util.AtomicFiles.writeString(file, gson.toJson(state));
@@ -202,12 +218,11 @@ public final class Firewall {
 
     public Optional<Ban> findBan(InetAddress address) {
         long now = clock.getAsLong();
-        AddressIndex current = index;
-        Ban exact = current.single().get(address);
+        Ban exact = singleIndex.get(address);
         if (exact != null && !exact.isExpired(now)) {
             return Optional.of(exact);
         }
-        for (Map.Entry<IpRange, Ban> entry : current.ranges()) {
+        for (Map.Entry<IpRange, Ban> entry : rangeIndex) {
             if (!entry.getValue().isExpired(now) && entry.getKey().contains(address)) {
                 return Optional.of(entry.getValue());
             }
@@ -215,29 +230,81 @@ public final class Firewall {
         return Optional.empty();
     }
 
-    /** Rebuilds the address index from {@link #bans}; called after each change. */
-    private synchronized void reindex() {
-        Map<InetAddress, Ban> single = new HashMap<>();
-        List<Map.Entry<IpRange, Ban>> ranges = new ArrayList<>();
-        List<Ban> players = new ArrayList<>();
-        for (Ban ban : bans) {
-            if (ban.type() != Type.ADDRESS) {
-                players.add(ban);
-                continue;
-            }
-            IpRange.parse(ban.target()).ifPresent(range -> {
-                if (range.prefix() == range.network().length * 8) {
-                    try {
-                        single.put(InetAddress.getByAddress(range.network()), ban);
-                    } catch (java.net.UnknownHostException e) {
-                        ranges.add(Map.entry(range, ban));
-                    }
-                } else {
-                    ranges.add(Map.entry(range, ban));
-                }
-            });
+    private static String key(Type type, String target) {
+        return type.name() + ":" + target.toLowerCase(Locale.ROOT);
+    }
+
+    /** Adds or replaces (as the newest) a ban, and indexes it. Under {@link #lock}. */
+    private void putLocked(Ban ban) {
+        String key = key(ban.type(), ban.target());
+        Ban previous = bans.remove(key);
+        if (previous != null) {
+            unindex(previous);
         }
-        index = new AddressIndex(single, List.copyOf(ranges), List.copyOf(players));
+        bans.put(key, ban);
+        index(ban);
+    }
+
+    /** Removes the ban of that key, if any. Under {@link #lock}. */
+    private Ban removeLocked(String key) {
+        Ban removed = bans.remove(key);
+        if (removed != null) {
+            unindex(removed);
+        }
+        return removed;
+    }
+
+    private void index(Ban ban) {
+        if (ban.type() != Type.ADDRESS) {
+            List<Ban> players = new ArrayList<>(playerIndex);
+            players.add(ban);
+            playerIndex = List.copyOf(players);
+            return;
+        }
+        IpRange.parse(ban.target()).ifPresent(range -> {
+            InetAddress single = singleAddress(range);
+            if (single != null) {
+                singleIndex.put(single, ban);
+            } else {
+                List<Map.Entry<IpRange, Ban>> ranges = new ArrayList<>(rangeIndex);
+                ranges.add(Map.entry(range, ban));
+                rangeIndex = List.copyOf(ranges);
+            }
+        });
+    }
+
+    private void unindex(Ban ban) {
+        if (ban.type() != Type.ADDRESS) {
+            playerIndex = playerIndex.stream().filter(other -> other != ban).toList();
+            return;
+        }
+        IpRange.parse(ban.target()).ifPresent(range -> {
+            InetAddress single = singleAddress(range);
+            if (single != null) {
+                singleIndex.remove(single, ban);
+            } else {
+                rangeIndex = rangeIndex.stream().filter(entry -> entry.getValue() != ban).toList();
+            }
+        });
+    }
+
+    /** The address of a range of one address, null for a wider range. */
+    private static InetAddress singleAddress(IpRange range) {
+        if (range.prefix() != range.network().length * 8) {
+            return null;
+        }
+        try {
+            return InetAddress.getByAddress(range.network());
+        } catch (java.net.UnknownHostException e) {
+            return null;
+        }
+    }
+
+    /** Number of bans, expired ones included until the next cleanup. */
+    int size() {
+        synchronized (lock) {
+            return bans.size();
+        }
     }
 
     /** Waits for the changes already handed to the writer to be on disk (and in the database). */
@@ -262,7 +329,7 @@ public final class Firewall {
     public Optional<Ban> findBan(String name, String xuid) {
         long now = clock.getAsLong();
         // Only the player bans: a flood can leave thousands of address bans, none of which matter here.
-        for (Ban ban : index.players()) {
+        for (Ban ban : playerIndex) {
             if (!ban.isExpired(now) && ban.matches(name, xuid)) {
                 return Optional.of(ban);
             }
@@ -297,9 +364,9 @@ public final class Firewall {
 
     /** Adds a ban made elsewhere (another proxy of the cluster), without telling anyone. */
     public void apply(Ban ban) {
-        bans.removeIf(existing -> existing.type() == ban.type() && existing.target().equalsIgnoreCase(ban.target()));
-        bans.add(ban);
-        reindex();
+        synchronized (lock) {
+            putLocked(ban);
+        }
         saveLater();
         if (database.enabled()) {
             submit(() -> store(ban));
@@ -350,13 +417,18 @@ public final class Firewall {
     /** Lifts a ban without telling anyone (it was lifted on another proxy). */
     public boolean unbanQuietly(String target) {
         String canonical = IpRange.parse(target).map(IpRange::toString).orElse(target);
-        List<Ban> removed = bans.stream()
-                .filter(ban -> ban.target().equalsIgnoreCase(canonical)).toList();
+        List<Ban> removed = new ArrayList<>();
+        synchronized (lock) {
+            for (Type type : Type.values()) {
+                Ban ban = removeLocked(key(type, canonical));
+                if (ban != null) {
+                    removed.add(ban);
+                }
+            }
+        }
         if (removed.isEmpty()) {
             return false;
         }
-        bans.removeAll(removed);
-        reindex();
         saveLater();
         if (database.enabled()) {
             List<String> rows = removed.stream().map(Firewall::rowId).toList();
@@ -368,7 +440,9 @@ public final class Firewall {
     /** Active bans, oldest first. */
     public List<Ban> bans() {
         long now = clock.getAsLong();
-        return bans.stream().filter(ban -> !ban.isExpired(now)).toList();
+        synchronized (lock) {
+            return bans.values().stream().filter(ban -> !ban.isExpired(now)).toList();
+        }
     }
 
     public boolean allow(IpRange range) {
@@ -422,10 +496,16 @@ public final class Firewall {
     /** Drops expired bans and stale counters. */
     public void cleanup(BeaconConfig.Firewall settings) {
         long now = clock.getAsLong();
-        List<Ban> expired = bans.stream().filter(ban -> ban.isExpired(now)).toList();
+        List<Ban> expired = new ArrayList<>();
+        synchronized (lock) {
+            for (Ban ban : List.copyOf(bans.values())) {
+                if (ban.isExpired(now)) {
+                    removeLocked(key(ban.type(), ban.target()));
+                    expired.add(ban);
+                }
+            }
+        }
         if (!expired.isEmpty()) {
-            bans.removeAll(expired);
-            reindex();
             saveLater();
             if (database.enabled()) {
                 List<String> rows = expired.stream().map(Firewall::rowId).toList();

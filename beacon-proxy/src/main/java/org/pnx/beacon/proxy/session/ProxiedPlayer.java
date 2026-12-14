@@ -32,6 +32,7 @@ import org.cloudburstmc.protocol.bedrock.packet.SubChunkRequestPacket;
 import org.cloudburstmc.protocol.bedrock.packet.PlayerActionPacket;
 import org.cloudburstmc.protocol.bedrock.packet.RequestChunkRadiusPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ItemRegistryPacket;
+import org.cloudburstmc.protocol.bedrock.packet.LoginPacket;
 import org.cloudburstmc.protocol.bedrock.packet.RespawnPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ResourcePackClientResponsePacket;
 import org.cloudburstmc.protocol.bedrock.packet.ResourcePackStackPacket;
@@ -364,11 +365,21 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
     private BackendConnection openBackend(BackendServerImpl server) {
         BeaconConfig config = proxy.config();
         towardServer.resume(); // The connection it waited for is being replaced.
-        backend = BackendConnection.open(server, codecs,
-                proxy.forger().forge(identity, codecs.protocolVersion(), address, config.forwarding(), switchedIn ? switchedFrom : null),
+        backend = BackendConnection.open(server, codecs, forgeLogin(config, switchedIn ? switchedFrom : null),
                 proxy.forger().keyPair().getPrivate(), netherIdentityFor(server), loop, proxy.transport(),
                 config.network().connectTimeoutMillis(), this);
         return backend;
+    }
+
+    /**
+     * The login sent to a server, signed on a virtual thread while the connection to it opens: the client
+     * data carries the skin, and signing it took up to 8 ms of the event loop every other player on it shares.
+     */
+    private CompletableFuture<LoginPacket> forgeLogin(BeaconConfig config, String fromServer) {
+        int protocol = codecs.protocolVersion();
+        return CompletableFuture.supplyAsync(
+                () -> proxy.forger().forge(identity, protocol, address, config.forwarding(), fromServer),
+                proxy.blockingExecutor());
     }
 
     @Override
@@ -1233,8 +1244,7 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
             this.notice = notice;
             BeaconConfig config = proxy.config();
             this.connection = BackendConnection.open(target, codecs,
-                    proxy.forger().forge(identity, codecs.protocolVersion(), address, config.forwarding(),
-                            currentServer == null ? lastServer : currentServer.getName()),
+                    forgeLogin(config, currentServer == null ? lastServer : currentServer.getName()),
                     proxy.forger().keyPair().getPrivate(), netherIdentityFor(target), loop, proxy.transport(),
                     config.network().connectTimeoutMillis(), ProxiedPlayer.this);
             this.timeout = loop.schedule(() -> fail("timed out"), config.transfer().fastTimeoutSeconds(), TimeUnit.SECONDS);

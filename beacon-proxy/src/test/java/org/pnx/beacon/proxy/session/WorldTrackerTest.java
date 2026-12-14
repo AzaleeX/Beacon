@@ -24,6 +24,33 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class WorldTrackerTest {
 
     @Test
+    void listsBarsAndObjectivesNeverPileUp() {
+        WorldTracker tracker = new WorldTracker();
+        PlayerListPacket list = new PlayerListPacket();
+        for (int i = 0; i < WorldTracker.MAX_LISTED + 100; i++) {
+            PlayerListAddEntry entry = new PlayerListAddEntry();
+            entry.setUuid(new UUID(0, i));
+            list.getEntries().add(entry);
+        }
+        tracker.observe(list);
+        for (int i = 0; i < WorldTracker.MAX_BOSS_BARS + 100; i++) {
+            BossEventPacket boss = new BossEventPacket();
+            boss.setTargetActorID(i);
+            boss.setEventType(BossEventUpdateType.ADD);
+            tracker.observe(boss);
+        }
+        for (int i = 0; i < WorldTracker.MAX_OBJECTIVES + 100; i++) {
+            SetDisplayObjectivePacket display = new SetDisplayObjectivePacket();
+            display.setObjectiveName("objective" + i);
+            tracker.observe(display);
+        }
+        int[] sizes = tracker.sizes();
+        assertEquals(WorldTracker.MAX_LISTED, sizes[1]);
+        assertEquals(WorldTracker.MAX_BOSS_BARS, sizes[2]);
+        assertEquals(WorldTracker.MAX_OBJECTIVES, sizes[3]);
+    }
+
+    @Test
     void entitiesNeverPileUp() {
         WorldTracker tracker = new WorldTracker();
         tracker.clientUniqueId = 1;

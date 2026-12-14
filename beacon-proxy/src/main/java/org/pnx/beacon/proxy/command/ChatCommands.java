@@ -144,7 +144,14 @@ final class ChatCommands {
             source.sendMessage("§cYou cannot ignore yourself.");
             return;
         }
-        source.sendMessage(proxy.chat().toggleIgnore(player.getName(), other)
+        boolean ignoring;
+        try {
+            ignoring = proxy.chat().toggleIgnore(player.getName(), other);
+        } catch (IllegalArgumentException e) {
+            source.sendMessage("§cCannot ignore that: " + e.getMessage() + ".");
+            return;
+        }
+        source.sendMessage(ignoring
                 ? "§7You now ignore the private messages of §f" + other + "§7."
                 : "§aYou no longer ignore §f" + other + "§a.");
     }

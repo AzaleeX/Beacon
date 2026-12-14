@@ -84,8 +84,8 @@ public final class LoginForger {
         LoginPacket login = new LoginPacket();
         login.setClientNetworkVersion(protocolVersion);
         login.setAuthenticationType(PlayerAuthenticationType.SELF_SIGNED);
-        login.setChain(List.of(Crypto.sign(keyPair, chainClaims)));
-        login.setClientJwt(Crypto.sign(keyPair, clientClaims));
+        login.setChain(List.of(Crypto.sign(keyPair, publicKey, chainClaims)));
+        login.setClientJwt(Crypto.sign(keyPair, publicKey, clientClaims));
         return login;
     }
 

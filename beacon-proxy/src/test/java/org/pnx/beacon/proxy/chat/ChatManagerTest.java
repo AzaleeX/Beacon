@@ -115,6 +115,22 @@ class ChatManagerTest {
     }
 
     @Test
+    void ignoreListsAreCapped(@TempDir Path dir) throws Exception {
+        ChatManager chat = manager(dir, settings(List.of()));
+        for (int i = 0; i < ChatManager.MAX_IGNORED; i++) {
+            assertTrue(chat.toggleIgnore("Steve", "Player" + i));
+        }
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> chat.toggleIgnore("Steve", "OneTooMany"));
+        assertFalse(chat.toggleIgnore("Steve", "player5"), "unignoring still works when full");
+        assertTrue(chat.toggleIgnore("Steve", "OneTooMany"), "and makes room");
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> chat.toggleIgnore("Alex", "x".repeat(ChatManager.MAX_NAME_LENGTH + 1)));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> chat.toggleIgnore("Alex", "§cRed"));
+    }
+
+    @Test
     void oneCombinedPatternMasksEveryWordLongestFirst() {
         java.util.regex.Pattern pattern = ChatManager.compile(List.of("noob", "noobie", "", "noob"));
         org.junit.jupiter.api.Assertions.assertEquals("*, * and noobs",

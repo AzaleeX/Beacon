@@ -33,7 +33,7 @@ public final class QueueManager {
     /** How long a player sent from a queue counts as arriving, while their transfer runs. */
     private static final long ARRIVAL_MILLIS = 15_000;
 
-    private record Entry(UUID player, String server, int priority, long sequence) {
+    record Entry(UUID player, String server, int priority, long sequence) {
     }
 
     private final BeaconProxy proxy;
@@ -113,8 +113,20 @@ public final class QueueManager {
         if (entry == null) {
             return Optional.empty();
         }
-        List<Entry> line = line(entry.server());
-        return Optional.of(line.indexOf(entry) + 1);
+        // Counted, not sorted: a join during a rush asks this for each player, with thousands in line.
+        int ahead = 0;
+        for (Entry other : entries.values()) {
+            if (other != entry && other.server().equalsIgnoreCase(entry.server()) && isAhead(other, entry)) {
+                ahead++;
+            }
+        }
+        return Optional.of(ahead + 1);
+    }
+
+    /** Whether {@code other} goes before {@code entry}: higher priority first, then who came first. */
+    static boolean isAhead(Entry other, Entry entry) {
+        return other.priority() != entry.priority() ? other.priority() > entry.priority()
+                : other.sequence() < entry.sequence();
     }
 
     /** Size of each non-empty line, by server. */

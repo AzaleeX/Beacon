@@ -42,7 +42,9 @@ class SetupWizardTest {
         assertEquals(List.of("lobby"), config.tryServers());
         assertEquals(ServerTransport.RAKNET, config.servers().get("lobby").transport());
         assertFalse(config.api().enabled());
-        assertFalse(Files.exists(dir.resolve("config.yml.tmp")), "the temporary file is moved into place");
+        try (var files = Files.list(dir)) {
+            assertFalse(files.anyMatch(f -> f.getFileName().toString().endsWith(".tmp")), "the temporary file is moved into place");
+        }
     }
 
     @Test
