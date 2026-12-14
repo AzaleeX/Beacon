@@ -13,11 +13,15 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 public final class BackgroundSaver {
 
+    private static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger(BackgroundSaver.class);
+
+    private final String name;
     private final Runnable save;
     private final ExecutorService executor;
     private final AtomicBoolean queued = new AtomicBoolean();
 
     public BackgroundSaver(String name, Runnable save) {
+        this.name = name;
         this.save = save;
         this.executor = Executors.newSingleThreadExecutor(Thread.ofVirtual().name(name).factory());
     }
@@ -30,12 +34,24 @@ public final class BackgroundSaver {
         try {
             executor.execute(() -> {
                 queued.set(false); // From here, a new request queues another save: it may see newer state.
-                save.run();
+                saveNow();
             });
         } catch (RejectedExecutionException e) {
             // Closed: the proxy is stopping, save right here.
             queued.set(false);
+            saveNow();
+        }
+    }
+
+    /**
+     * Runs the save; a failure is logged, never thrown. On the saver's thread it would only have reached the
+     * thread's default handler, out of Beacon's log, and the next change saves again anyway.
+     */
+    private void saveNow() {
+        try {
             save.run();
+        } catch (RuntimeException | Error e) {
+            LOGGER.error("{} could not save; the next change tries again", name, e);
         }
     }
 

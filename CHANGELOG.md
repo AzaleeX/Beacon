@@ -101,6 +101,8 @@ server software, serving RakNet and NetherNet (WebRTC) players from one address.
   Prometheus: `beacon_pending_logins`.
 
 ### Changed
+- Queues: the lines of all servers are built in one pass each second, instead of one pass over every waiting player per server.
+- Entity id swapping after a fast switch reads each movement packet in one pass over its bytes, without a bounds and reference-count check per byte.
 - Server, command and player lookups no longer lock: the server list and the command table are published as snapshots rebuilt on each (rare) change, and every login finds an older session of the same player through an XUID index instead of scanning every player.
 - The signed backend login (which carries the skin, up to about a megabyte) is dropped once sent instead of being kept for the whole stay on each server.
 - Cluster peers receive queued messages in bursts, one write per burst instead of one flush per message.
@@ -159,6 +161,10 @@ server software, serving RakNet and NetherNet (WebRTC) players from one address.
 - Automatic chat announcements (`chat.announcements`): an existing section is reported as ignored.
 
 ### Fixed
+- A scheduled task that the worker pool refused (Beacon stopping) ended its repetition for good, stuck as running, and a refused delayed task stayed listed: both are now handled.
+- A background save that failed only reached the thread's default handler, outside Beacon's log: it is now logged with the store's name, and the next change saves again.
+- Health checks no longer pile up when a check takes longer than the interval: one check at a time per server, so an old answer can no longer overwrite a newer one.
+- Queue tips counted the players just sent and those gone in the place and size shown to the others.
 - In-game command suggestions work again with Beacon in front. The client showed none at all, not even for PowerNukkitX's own commands (`/give ` now offers `@a @e @n @p @r @s` and the player names). The command list Beacon added to declared `/help`, which the client runs itself, and `/msg`, already an alias of PowerNukkitX's `/tell`. Either one made the client drop the whole list. Beacon now leaves the server's commands exactly as sent. It never declares `help` or `?`, nor a command whose name or alias the server already uses: such a command still runs through Beacon, with the server's syntax shown. In game, `/help` is the client's own help, which lists Beacon's commands too.
 - The Beacon link port caps connections that have not proved the secret yet at 4 per address and 256 in all, and pairing requests at one per connection, 2 per address and 16 waiting: the port takes connections before any secret, so a script could hold thousands open or flood the console with requests. Linked servers do not count against the caps, so such a flood cannot keep them out. IPv6 sources count by /64, and a connection that neither proves the secret nor files a pairing request within 10 seconds is closed, whatever it sends; one with a pairing request still waiting is closed once the request expires (40 seconds at most).
 - A plugin whose dependency failed to enable is no longer enabled against a missing plugin.

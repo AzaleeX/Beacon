@@ -121,4 +121,31 @@ class EntityIdSwapTest {
         CODEC.tryEncode(CODEC.createHelper(), buffer, packet);
         return buffer;
     }
+
+    @Test
+    void theByteScanFindsAnIdAtAnyPlaceAndInAnyBuffer() {
+        EntityIdSwap swap = new EntityIdSwap(500_000, 500_000, 300_000, 300_000);
+        byte[] id = EntityIdSwap.longLE(300_000);
+        java.util.Random random = new java.util.Random(11);
+        for (int length = 8; length < 64; length++) {
+            for (int at = -1; at <= length - id.length; at++) {
+                byte[] bytes = new byte[length];
+                random.nextBytes(bytes);
+                for (int k = 0; k < bytes.length; k++) {
+                    bytes[k] = (byte) (bytes[k] & 0x0F); // never a pattern's first byte by chance
+                }
+                if (at >= 0) {
+                    System.arraycopy(id, 0, bytes, at, id.length);
+                }
+                io.netty.buffer.ByteBuf heap = io.netty.buffer.Unpooled.buffer().writeBytes(new byte[]{9, 9}).writeBytes(bytes);
+                heap.skipBytes(2);
+                io.netty.buffer.ByteBuf direct = io.netty.buffer.Unpooled.directBuffer().writeBytes(bytes);
+                assertEquals(at >= 0, swap.mayContain(heap), "heap, at " + at);
+                assertEquals(at >= 0, swap.mayContain(direct), "direct, at " + at);
+                assertEquals(2, heap.readerIndex(), "the reader index is not moved");
+                heap.release();
+                direct.release();
+            }
+        }
+    }
 }

@@ -65,4 +65,32 @@ class SchedulerImplTest {
         Thread.sleep(200);
         assertEquals(after, runs.get());
     }
+
+    @Test
+    void aRefusedRunDoesNotEndTheRepetition() throws Exception {
+        java.util.concurrent.atomic.AtomicBoolean refuse = new java.util.concurrent.atomic.AtomicBoolean(true);
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor();
+        java.util.concurrent.ExecutorService workers = new java.util.concurrent.AbstractExecutorService() {
+            public void execute(Runnable command) {
+                if (refuse.getAndSet(false)) {
+                    throw new java.util.concurrent.RejectedExecutionException("busy");
+                }
+                pool.execute(command);
+            }
+            public void shutdown() { pool.shutdown(); }
+            public java.util.List<Runnable> shutdownNow() { return pool.shutdownNow(); }
+            public boolean isShutdown() { return pool.isShutdown(); }
+            public boolean isTerminated() { return pool.isTerminated(); }
+            public boolean awaitTermination(long timeout, java.util.concurrent.TimeUnit unit) throws InterruptedException {
+                return pool.awaitTermination(timeout, unit);
+            }
+        };
+        SchedulerImpl scheduler = new SchedulerImpl(workers);
+        java.util.concurrent.CountDownLatch ran = new java.util.concurrent.CountDownLatch(2);
+        scheduler.repeat(null, ran::countDown, java.time.Duration.ZERO, java.time.Duration.ofMillis(10));
+        org.junit.jupiter.api.Assertions.assertTrue(ran.await(5, java.util.concurrent.TimeUnit.SECONDS),
+                "the runs after the refused one still happen");
+        scheduler.shutdown();
+        pool.shutdown();
+    }
 }

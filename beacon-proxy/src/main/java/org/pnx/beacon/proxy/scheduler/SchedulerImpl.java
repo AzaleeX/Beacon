@@ -47,7 +47,13 @@ public final class SchedulerImpl implements Scheduler {
     @Override
     public ScheduledTask runLater(BeaconPlugin plugin, Runnable task, Duration delay) {
         TaskImpl handle = new TaskImpl(plugin, task, false);
-        handle.future = timer.schedule(() -> workers.execute(handle::runOnce), delay.toMillis(), TimeUnit.MILLISECONDS);
+        handle.future = timer.schedule(() -> {
+            try {
+                workers.execute(handle::runOnce);
+            } catch (java.util.concurrent.RejectedExecutionException e) {
+                tasks.remove(handle); // Stopping: the task will not run, and must not stay listed.
+            }
+        }, delay.toMillis(), TimeUnit.MILLISECONDS);
         return handle;
     }
 
@@ -118,13 +124,18 @@ public final class SchedulerImpl implements Scheduler {
 
         void trigger() {
             if (!cancelled && running.compareAndSet(false, true)) {
-                workers.execute(() -> {
-                    try {
-                        execute();
-                    } finally {
-                        running.set(false);
-                    }
-                });
+                try {
+                    workers.execute(() -> {
+                        try {
+                            execute();
+                        } finally {
+                            running.set(false);
+                        }
+                    });
+                } catch (java.util.concurrent.RejectedExecutionException e) {
+                    // Thrown here it would end the repetition for good, with the task marked running.
+                    running.set(false);
+                }
             }
         }
 

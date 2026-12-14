@@ -82,6 +82,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
@@ -503,10 +504,19 @@ public final class BeaconProxy implements ProxyServer {
     /** Health checks in a row an online server must miss to be marked offline. */
     static final int MISSED_PINGS_BEFORE_OFFLINE = 2;
 
+    /** Servers whose health check is still waiting for an answer. */
+    private final Set<String> checking = ConcurrentHashMap.newKeySet();
+
     private void checkServers() {
         Duration timeout = Duration.ofMillis(config.healthCheck().timeoutMillis());
         for (BackendServerImpl server : servers.all()) {
-            pinger.ping(server.getInfo(), timeout).thenAccept(status -> {
+            // One check at a time per server: with a timeout longer than the interval they piled up, and an
+            // old answer arriving last overwrote a newer one.
+            if (!checking.add(server.getName())) {
+                continue;
+            }
+            pinger.ping(server.getInfo(), timeout).whenComplete((status, error) -> checking.remove(server.getName()))
+                    .thenAccept(status -> {
                 ServerStatus previous = server.getStatus();
                 if (!server.applyCheck(status, MISSED_PINGS_BEFORE_OFFLINE)) {
                     LOGGER.debug("Server {} missed a health check; still counted online", server.getName());

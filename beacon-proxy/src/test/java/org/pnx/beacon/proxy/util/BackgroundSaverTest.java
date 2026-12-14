@@ -49,4 +49,26 @@ class BackgroundSaverTest {
         saver.request();
         assertEquals(1, runs.get());
     }
+
+    @Test
+    void aFailedSaveDoesNotStopTheNextOnes() throws Exception {
+        AtomicInteger runs = new AtomicInteger();
+        CountDownLatch second = new CountDownLatch(1);
+        BackgroundSaver saver = new BackgroundSaver("failing-save", () -> {
+            if (runs.incrementAndGet() == 1) {
+                throw new IllegalStateException("disk full");
+            }
+            second.countDown();
+        });
+        saver.request();
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (runs.get() < 1 && System.nanoTime() < deadline) {
+            Thread.sleep(5);
+        }
+        saver.request();
+        assertTrue(second.await(5, TimeUnit.SECONDS), "the saver still saves after a failure");
+        saver.close();
+        saver.request(); // closed: saves on the caller, and a failure there is not thrown either
+        assertEquals(3, runs.get());
+    }
 }

@@ -136,15 +136,16 @@ public final class QueueManager {
         return sizes;
     }
 
-    private List<Entry> line(String server) {
-        List<Entry> line = new ArrayList<>();
-        for (Entry entry : entries.values()) {
-            if (entry.server().equalsIgnoreCase(server)) {
-                line.add(entry);
-            }
+    /** Every line in order, by server name in lower case: one pass over the entries, whatever the server count. */
+    static Map<String, List<Entry>> lines(java.util.Collection<Entry> entries) {
+        Map<String, List<Entry>> lines = new java.util.HashMap<>();
+        for (Entry entry : entries) {
+            lines.computeIfAbsent(entry.server().toLowerCase(Locale.ROOT), server -> new ArrayList<>()).add(entry);
         }
-        line.sort(Comparator.comparingInt(Entry::priority).reversed().thenComparingLong(Entry::sequence));
-        return line;
+        for (List<Entry> line : lines.values()) {
+            line.sort(Comparator.comparingInt(Entry::priority).reversed().thenComparingLong(Entry::sequence));
+        }
+        return lines;
     }
 
     /**
@@ -160,10 +161,13 @@ public final class QueueManager {
         int players = server.getHealth().map(health -> Math.max(health.players(), server.getPlayers().size()))
                 .orElse(Router.players(server));
         long now = System.currentTimeMillis();
-        long incoming = arriving.values().stream()
-                .filter(arrival -> arrival.until() > now && arrival.server().equalsIgnoreCase(server.getName()))
-                .count();
-        return (int) (max - players - incoming);
+        int incoming = 0;
+        for (Arrival arrival : arriving.values()) {
+            if (arrival.until() > now && arrival.server().equalsIgnoreCase(server.getName())) {
+                incoming++;
+            }
+        }
+        return max - players - incoming;
     }
 
     /** Sends the next players of each line when their server has room, and shows everyone their place. */
@@ -171,23 +175,26 @@ public final class QueueManager {
         long now = System.currentTimeMillis();
         arriving.values().removeIf(arrival -> arrival.until() <= now);
         BeaconConfig.Messages messages = proxy.config().messages();
-        for (String server : sizes().keySet()) {
-            Optional<BackendServerImpl> target = proxy.servers().get(server);
-            List<Entry> line = line(server);
+        for (List<Entry> line : lines(entries.values()).values()) {
+            Optional<BackendServerImpl> target = proxy.servers().get(line.getFirst().server());
             if (target.isEmpty()) {
                 line.forEach(entry -> entries.remove(entry.player()));
                 continue;
             }
             int free = target.get().getStatus().isAvailable() ? freeSlots(target.get()) : 0;
+            // Players sent or gone this tick no longer stand ahead of the others.
+            int left = 0;
             for (int i = 0; i < line.size(); i++) {
                 Entry entry = line.get(i);
                 Optional<Player> player = proxy.getPlayer(entry.player());
                 if (player.isEmpty()) {
                     entries.remove(entry.player());
+                    left++;
                     continue;
                 }
                 if (free > 0) {
                     free--;
+                    left++;
                     entries.remove(entry.player());
                     arriving.put(entry.player(), new Arrival(target.get().getName(), now + ARRIVAL_MILLIS));
                     if (player.get() instanceof ProxiedPlayer proxied) {
@@ -196,7 +203,7 @@ public final class QueueManager {
                     }
                 } else {
                     player.get().sendTip(messages.get("queue-position", "server", target.get().getName(),
-                            "position", Integer.toString(i + 1), "size", Integer.toString(line.size())));
+                            "position", Integer.toString(i + 1 - left), "size", Integer.toString(line.size() - left)));
                 }
             }
         }

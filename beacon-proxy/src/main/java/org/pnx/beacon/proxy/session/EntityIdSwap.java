@@ -109,20 +109,26 @@ final class EntityIdSwap {
         if (patterns.isEmpty()) {
             return false;
         }
-        int start = buffer.readerIndex();
         int end = buffer.writerIndex();
-        for (int i = start; i < end; i++) {
-            byte[][] candidates = byFirstByte[buffer.getByte(i) & 0xFF];
-            if (candidates == null) {
-                continue;
-            }
-            for (byte[] pattern : candidates) {
-                if (i + pattern.length <= end && matches(buffer, i, pattern)) {
-                    return true;
+        // One forEachByte pass: this runs on every movement of every entity, and getByte checks the
+        // buffer's bounds and reference count on each call. Most bytes start no pattern and cost one lookup.
+        return buffer.forEachByte(buffer.readerIndex(), buffer.readableBytes(), new io.netty.util.ByteProcessor() {
+            private int index = buffer.readerIndex();
+
+            @Override
+            public boolean process(byte value) {
+                int i = index++;
+                byte[][] candidates = byFirstByte[value & 0xFF];
+                if (candidates != null) {
+                    for (byte[] pattern : candidates) {
+                        if (i + pattern.length <= end && matches(buffer, i, pattern)) {
+                            return false;
+                        }
+                    }
                 }
+                return true;
             }
-        }
-        return false;
+        }) >= 0;
     }
 
     /** Swaps the ids of {@code packet} in place; returns whether something changed. */
