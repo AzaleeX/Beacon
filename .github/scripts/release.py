@@ -196,7 +196,7 @@ def repository() -> str:
         return env
     url = git("remote", "get-url", "origin", check=False)
     match = re.search(r"github\.com[:/](.+?/.+?)(?:\.git)?$", url)
-    return match.group(1) if match else "PowerNukkitX/Beacon"
+    return match.group(1) if match else "AzaleeX/Beacon"
 
 
 def read_version() -> Version:

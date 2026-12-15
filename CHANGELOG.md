@@ -246,4 +246,4 @@ server software, serving RakNet and NetherNet (WebRTC) players from one address.
 - `/maintenance on <server>` is understood as `/maintenance <server> on` instead of failing with
   "<server> is not a delay".
 
-[Unreleased]: https://github.com/PowerNukkitX/Beacon/commits/dev
+[Unreleased]: https://github.com/AzaleeX/Beacon/commits/dev
