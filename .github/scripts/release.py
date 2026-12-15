@@ -490,6 +490,21 @@ def header(repo: str, ref: str, title: str, subtitle: str) -> str:
     ])
 
 
+CODE = re.compile(r"```[\s\S]*?```|`[^`\n]*`")
+MENTION = re.compile(r"(?<![\w`/.])@([A-Za-z0-9][\w-]*)")
+
+
+def no_mentions(text: str) -> str:
+    """Puts a bare @word outside code in backticks: GitHub would read it as a user and list them as a contributor."""
+    parts, last = [], 0
+    for code in CODE.finditer(text):
+        parts.append(MENTION.sub(r"`@\1`", text[last:code.start()]))
+        parts.append(code.group(0))
+        last = code.end()
+    parts.append(MENTION.sub(r"`@\1`", text[last:]))
+    return "".join(parts)
+
+
 def notes(version: str, info: dict, dist: Path, previous: str | None, nightly: str | None) -> str:
     repo = repository()
     out: list[str] = ["<!-- Written by .github/scripts/release.py from CHANGELOG.md -->"]
@@ -510,7 +525,7 @@ def notes(version: str, info: dict, dist: Path, previous: str | None, nightly: s
             if commits:
                 out.append("<details>\n<summary><b>Commits</b></summary>\n\n" + commits + "\n</details>")
         out.append("## 📦 Downloads\n\n" + downloads(dist))
-        return "\n\n".join(out) + "\n"
+        return no_mentions("\n\n".join(out) + "\n")
 
     parsed = Version.parse(version)
     date, entry = find_entry(parsed)
@@ -540,7 +555,7 @@ def notes(version: str, info: dict, dist: Path, previous: str | None, nightly: s
                    f"[CHANGELOG.md](https://github.com/{repo}/blob/v{parsed}/CHANGELOG.md)")
     else:
         out.append(f"**Full changelog**: [CHANGELOG.md](https://github.com/{repo}/blob/v{parsed}/CHANGELOG.md)")
-    return "\n\n".join(out) + "\n"
+    return no_mentions("\n\n".join(out) + "\n")
 
 
 # --------------------------------------------------------------------------------------------------
