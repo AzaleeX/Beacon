@@ -17,12 +17,14 @@ operator must do by hand. A paragraph right under a version heading becomes the 
 
 ## [Unreleased]
 
+## [0.0.1] - 2026-12-15
+
 First public release of Beacon: a Bedrock proxy built for PowerNukkitX, compatible with other Bedrock
 server software, serving RakNet and NetherNet (WebRTC) players from one address.
 
 ### Added
-- Beacon refuses to start on a data directory another Beacon already uses (`.beacon.lock`, held by the OS and freed even after a crash): two proxies on one folder overwrote each other's bans, accounts and mutes.
 
+- Beacon refuses to start on a data directory another Beacon already uses (`.beacon.lock`, held by the OS and freed even after a crash): two proxies on one folder overwrote each other's bans, accounts and mutes.
 - Proxy core: one public address for several servers, `/server`, `/hub`, fallback servers, automatic
   return after a crash or restart, forced hosts and server groups balanced by player count or latency.
 - Signed forwarding of identity, XUID, UUID and real address, verified by the Beacon-PNX companion
@@ -95,12 +97,12 @@ server software, serving RakNet and NetherNet (WebRTC) players from one address.
   `beacon_jvm_memory_max_bytes`, `beacon_jvm_threads`, `beacon_netty_direct_memory_bytes`.
 - Beacon-PNX `/beaconpnx` (`beacon.pnx.status`): forwarding and link state, and
   `/beaconpnx player <name>` for what Beacon forwarded about a player (including where they came from).
-
 - `security.max-pending-logins` (200): connections still logging in, all addresses together; past it new
   ones are refused until some finish, so a flood from many addresses cannot exhaust the proxy.
   Prometheus: `beacon_pending_logins`.
 
 ### Changed
+
 - A server that links is checked at once (and again 2 s later if it is not up yet) instead of at the next health check: players waiting to go back to it after a restart, and its queue, no longer wait out the interval.
 - The Beacon Link has a heartbeat: the proxy sends a `ping` every 5 s, and Beacon-PNX drops a link that stays silent for 20 s and reconnects. A proxy host that vanished without closing the connection (power cut, network split) used to leave the server on a dead link until TCP gave up, minutes later. Older Beacon-PNX builds ignore the ping; with an older proxy, Beacon-PNX applies no timeout.
 - Queues: the lines of all servers are built in one pass each second, instead of one pass over every waiting player per server.
@@ -131,7 +133,6 @@ server software, serving RakNet and NetherNet (WebRTC) players from one address.
 - The cluster port accepts at most 64 connections at a time.
 - The network watchdog also watches the Beacon link's thread.
 - The `/r` partner of a player is forgotten when they leave the network.
-
 - The setup wizard is rewritten: six steps with a progress bar, a review where any step can be changed,
   `<` to go back, `?` for help and `q` to quit at every question. It pings each server to pick RakNet
   or NetherNet by itself (it used to write every server as RakNet), checks names and addresses, keeps
@@ -163,6 +164,7 @@ server software, serving RakNet and NetherNet (WebRTC) players from one address.
 - Automatic chat announcements (`chat.announcements`): an existing section is reported as ignored.
 
 ### Fixed
+
 - Fast transfer: what the previous server left on screen stayed there on the next one: a title, a fog, a camera effect, hidden HUD elements (the hotbar stayed hidden) or an open form. When the previous server used any of them, Beacon now clears it during the switch; it is only noticed from the packet id, so relaying costs nothing more.
 - `/server <name>` for the server the player is already on started a switch to it: it now answers that the player is already connected.
 - The automatic return to a restarted server gave up when its first attempt could not start (server not reachable yet, a switch in progress): it is tried again until the return delay runs out.
@@ -196,7 +198,6 @@ server software, serving RakNet and NetherNet (WebRTC) players from one address.
 - Every fired event left its 10 s timeout timer queued, holding the event, until it expired: the timer is now cancelled when the event completes.
 - A second Beacon started on a folder in use now prints one line and exits, instead of a Log4j error about `logs/latest.log` first.
 - `DELETE /api/bans/{target}` could not lift a range ban such as `192.168.1.0/24` (the slash split the path).
-
 - `/pinfo` showed the NetherNet signaling URL (`http://host:19132:19132`) as the joined address.
 - Commands longer than 1024 characters are refused at the proxy instead of reaching the server.
 - Beacon-PNX: the 2FA freeze never froze anyone on servers that give players their own UUID (offline
@@ -252,4 +253,5 @@ server software, serving RakNet and NetherNet (WebRTC) players from one address.
 - `/maintenance on <server>` is understood as `/maintenance <server> on` instead of failing with
   "<server> is not a delay".
 
-[Unreleased]: https://github.com/AzaleeX/Beacon/commits/dev
+[Unreleased]: https://github.com/AzaleeX/Beacon/compare/v0.0.1...dev
+[0.0.1]: https://github.com/AzaleeX/Beacon/releases/tag/v0.0.1

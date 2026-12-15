@@ -42,7 +42,7 @@ Beyond a plain proxy, Beacon combines:
   the evolution of the Bedrock protocol.
 - **Extensibility**: Java API for proxy-side plugins.
 
-> **Current version:** `1.0.0-SNAPSHOT` · **Java 25** · Bedrock **1.26.50 – 1.26.70** ·
+> **Current version:** `0.0.1` · **Java 25** · Bedrock **1.26.50 – 1.26.70** ·
 > PowerNukkitX **3.0.8**
 
 | Feature | What Beacon provides |
