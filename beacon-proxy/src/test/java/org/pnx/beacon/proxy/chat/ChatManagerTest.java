@@ -58,6 +58,23 @@ class ChatManagerTest {
     }
 
     @Test
+    void idleSpamCountersAreForgottenButRecentOnesStay(@TempDir Path dir) throws Exception {
+        ChatManager chat = manager(dir, settings(List.of()));
+        chat.chat(player("Steve"), "hello");
+        now.addAndGet(20_000);
+        chat.chat(player("Alex"), "hi");
+        chat.forgetIdle(now.get() + 30_000);
+        assertEquals(2, chat.trackedActivity(), "the repeat check still needs both");
+        chat.forgetIdle(now.get() + 50_000);
+        assertEquals(1, chat.trackedActivity(), "Steve has been idle past every window");
+        chat.forgetIdle(now.get() + 3_600_000);
+        assertEquals(0, chat.trackedActivity());
+        // Forgotten counters start afresh: Steve may say the same thing again.
+        now.addAndGet(3_600_000);
+        assertTrue(chat.chat(player("Steve"), "hello").allowed());
+    }
+
+    @Test
     void filterMasksWholeWordsOnly(@TempDir Path dir) throws Exception {
         ChatManager chat = manager(dir, settings(List.of("bad", "très")));
         assertEquals("this is *** and *** but badge stays", chat.filter("this is bad and BAD but badge stays"));

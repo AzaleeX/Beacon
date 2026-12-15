@@ -163,6 +163,12 @@ server software, serving RakNet and NetherNet (WebRTC) players from one address.
 - Automatic chat announcements (`chat.announcements`): an existing section is reported as ignored.
 
 ### Fixed
+- Fast transfer: what the previous server left on screen stayed there on the next one: a title, a fog, a camera effect, hidden HUD elements (the hotbar stayed hidden) or an open form. When the previous server used any of them, Beacon now clears it during the switch; it is only noticed from the packet id, so relaying costs nothing more.
+- `/server <name>` for the server the player is already on started a switch to it: it now answers that the player is already connected.
+- The automatic return to a restarted server gave up when its first attempt could not start (server not reachable yet, a switch in progress): it is tried again until the return delay runs out.
+- The chat anti-spam kept a counter for every player who ever spoke, forever: idle counters are now forgotten.
+- `/scale <group> <anything but up>` stopped a server: only `up` and `down` are accepted, anything else shows the usage.
+- `POST /api/players/{name}/message` with an empty message sent an empty line: it is now refused with `400`.
 - Selectors in Beacon commands: the client offers `@s @p @r @a @e @n` for a player argument, but `/find @s`, `/pinfo @p` or `/send @a games` answered "No player named @s is online". `@s`, `@p` and `@n` now mean the player who runs the command, `@r` a random online player, and `@a`/`@e` every online player: the argument's `all` choice where it has one (`/send @a games`), otherwise the command runs once per player.
 - `/gban` and `/gmute` read a mistyped duration (`30minutes`, `0m`) as the start of the reason, and banned or muted for good: a word that starts with a digit but is not a duration is now refused with the right format.
 - REST API: `POST /api/mutes` with a duration it could not read muted for good (it is now refused, like bans); `POST /api/maintenance` read anything but `true` as `false` (`"enabled": "yes"` lifted the maintenance) and an unreadable `delay` as no delay; a body that is valid JSON but not an object (`[]`, a bare word) was read as empty. All are now answered with `400` and what was expected.

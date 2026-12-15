@@ -146,6 +146,8 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
     /** What the servers showed, for fast switching; null when fast switching is off. */
     private final WorldTracker tracker;
     private final PacketIdSet trackedPackets;
+    /** Packets whose screen state a fast switch resets, by id; null when fast switching is off. */
+    private final WorldTracker.Leftover[] leftoverIds;
     private final PacketIdSet swappablePackets;
     /** Ids of the packets looked at on every relayed packet, resolved once for the player's protocol. */
     private final int itemRegistryId;
@@ -203,6 +205,7 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
         this.tracker = fast ? new WorldTracker() : null;
         BedrockCodec full = codecs.full();
         this.trackedPackets = fast ? PacketIdSet.of(full, WorldTracker.TRACKED) : PacketIdSet.EMPTY;
+        this.leftoverIds = fast ? WorldTracker.Leftover.byId(full) : null;
         this.swappablePackets = fast ? PacketIdSet.of(EntityIdSwap.affectedPackets(full)) : PacketIdSet.EMPTY;
         this.registries = new SessionRegistries(full);
         this.itemRegistryId = PacketIdSet.idOf(full, ItemRegistryPacket.class);
@@ -455,6 +458,10 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
                     proxy.config().messages().get("server-unreachable", "server", target.getName())));
         } else if (switching || fastTransfer != null) {
             result.complete(ConnectResult.of(ConnectResult.Status.IN_PROGRESS));
+        } else if (currentServer != null && currentServer.getName().equalsIgnoreCase(target.getName())) {
+            // Checked again: a second request for the same server, waiting on its ping while the first one
+            // switched, used to send the player to the server they were already on.
+            result.complete(ConnectResult.of(ConnectResult.Status.ALREADY_CONNECTED));
         } else {
             switchTo(target, notice);
             result.complete(ConnectResult.of(ConnectResult.Status.SUCCESS));
@@ -732,6 +739,9 @@ public final class ProxiedPlayer implements Player, PacketHandler, BackendConnec
         if (swap != null && swappablePackets.contains(id) && swap.mayContain(wrapper.getPacketBuffer())) {
             decoded = decode(wrapper);
             changed = decoded != null && swap.rewrite(decoded);
+        }
+        if (leftoverIds != null && id >= 0 && id < leftoverIds.length && leftoverIds[id] != null) {
+            tracker.used(leftoverIds[id]);
         }
         if (tracker != null && trackedPackets.contains(id)) {
             if (decoded == null) {

@@ -462,6 +462,9 @@ public final class BuiltinCommands {
             BeaconConfig.ScalingGroup rules = settings.groups().get(args[0]);
             if (rules == null) {
                 source.sendMessage("§cNo scaled group named " + args[0] + ".");
+            } else if (!args[1].equalsIgnoreCase("up") && !args[1].equalsIgnoreCase("down")) {
+                // Anything but "up" used to stop a server: a typo took one down.
+                source.sendMessage("§cUsage: /scale <group> <up|down>");
             } else if (args[1].equalsIgnoreCase("up")) {
                 source.sendMessage(proxy.scaling().start(args[0], rules, "asked by " + source.getName())
                         .map(name -> "§aStarting §f" + name).orElse("§cCould not start a server; see the console."));

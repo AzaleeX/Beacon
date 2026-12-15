@@ -80,6 +80,10 @@ public final class ChatManager {
         long commandWindow;
         int commandsInWindow;
         long lastSwitch;
+
+        long last() {
+            return Math.max(lastChat, Math.max(commandWindow, lastSwitch));
+        }
     }
 
     private final BeaconProxy proxy;
@@ -176,7 +180,28 @@ public final class ChatManager {
             dirty = true;
             proxy.getPlayer(name).ifPresent(player -> player.sendMessage(messages.get().get("unmuted-notice")));
         }
+        forgetIdle(now);
         saveIfChanged();
+    }
+
+    /**
+     * Drops the spam counters nobody needs any more. They were only removed when a player left: one whose
+     * last packets were handled after the leave (a command in flight) left an entry for good, and on a
+     * busy network they added up. An entry idle past every window it serves (the 30 s repeat check, the
+     * switch cooldown) is no longer read.
+     */
+    void forgetIdle(long now) {
+        long keep = Math.max(60_000L, settings().switchCooldownSeconds() * 1000L);
+        activity.entrySet().removeIf(entry -> {
+            synchronized (entry.getValue()) {
+                return now - entry.getValue().last() > keep;
+            }
+        });
+    }
+
+    /** Players whose spam counters are kept; for tests. */
+    int trackedActivity() {
+        return activity.size();
     }
 
     // ------------------------------------------------------------------ chat

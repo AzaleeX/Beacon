@@ -66,6 +66,29 @@ class FastTransferPacketsTest {
         assertEquals(Vector3i.from(1, -1, 0), response.getSubChunkData().get(1).getSubChunkPosOffset());
     }
 
+    @Test
+    void screenResetsGoThroughEverySupportedVersion() {
+        ProtocolCodecs codecs = new ProtocolCodecs(true);
+        for (int protocol : codecs.protocolVersions()) {
+            BedrockCodec codec = codecs.forProtocol(protocol).orElseThrow().full();
+            WorldTracker.Leftover[] byId = WorldTracker.Leftover.byId(codec);
+            for (WorldTracker.Leftover kind : WorldTracker.Leftover.values()) {
+                BedrockPacket reset = WorldTracker.reset(kind);
+                var definition = codec.getPacketDefinition(reset.getClass());
+                if (definition == null) {
+                    continue; // a packet this version does not have
+                }
+                ByteBuf buffer = Unpooled.buffer();
+                codec.tryEncode(codec.createHelper(), buffer, reset);
+                BedrockPacket read = codec.tryDecode(codec.createHelper(), buffer, definition.getId(), PacketRecipient.CLIENT);
+                assertEquals(reset.getClass(), read.getClass(), kind + " in protocol " + protocol);
+                assertEquals(0, buffer.readableBytes(), kind + " read whole in protocol " + protocol);
+            }
+            int title = codec.getPacketDefinition(org.cloudburstmc.protocol.bedrock.packet.SetTitlePacket.class).getId();
+            assertEquals(WorldTracker.Leftover.TITLE, byId[title]);
+        }
+    }
+
     @SuppressWarnings("unchecked")
     private static <T extends BedrockPacket> T roundTrip(T packet) {
         ByteBuf buffer = Unpooled.buffer();

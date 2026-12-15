@@ -218,6 +218,9 @@ final class ApiHandler extends SimpleChannelInboundHandler<Object> {
                             .status().name().toLowerCase();
                 } catch (java.util.concurrent.TimeoutException e) {
                     result = "pending";
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt(); // Beacon is stopping: let the pool see it
+                    result = "failed";
                 } catch (Exception e) {
                     result = "failed";
                 }
@@ -228,6 +231,9 @@ final class ApiHandler extends SimpleChannelInboundHandler<Object> {
                 yield Reply.ok(Map.of("kicked", player.get().getName()));
             }
             case "message" -> {
+                if (string(body, "message").isEmpty()) {
+                    yield Reply.error(HttpResponseStatus.BAD_REQUEST, "message is required");
+                }
                 player.get().sendMessage(string(body, "message"));
                 yield Reply.ok(Map.of("sent", true));
             }

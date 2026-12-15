@@ -14,6 +14,8 @@ import org.cloudburstmc.protocol.bedrock.packet.RemoveActorPacket;
 import org.cloudburstmc.protocol.bedrock.packet.RemoveObjectivePacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetDisplayObjectivePacket;
 import org.junit.jupiter.api.Test;
+import org.cloudburstmc.protocol.bedrock.packet.SetTitlePacket;
+import org.cloudburstmc.protocol.bedrock.packet.ClientboundCloseFormPacket;
 
 import java.util.List;
 import java.util.UUID;
@@ -48,6 +50,21 @@ class WorldTrackerTest {
         assertEquals(WorldTracker.MAX_LISTED, sizes[1]);
         assertEquals(WorldTracker.MAX_BOSS_BARS, sizes[2]);
         assertEquals(WorldTracker.MAX_OBJECTIVES, sizes[3]);
+    }
+
+    @Test
+    void screenStateIsResetOnlyWhenTheServerUsedItAndOnlyOnce() {
+        WorldTracker tracker = new WorldTracker();
+        assertTrue(tracker.clear().stream().noneMatch(packet -> packet instanceof SetTitlePacket
+                || packet instanceof ClientboundCloseFormPacket), "nothing used, nothing reset");
+        tracker.used(WorldTracker.Leftover.TITLE);
+        tracker.used(WorldTracker.Leftover.TITLE);
+        tracker.used(WorldTracker.Leftover.FORM);
+        List<BedrockPacket> first = tracker.clear();
+        assertEquals(1, first.stream().filter(packet -> packet instanceof SetTitlePacket title
+                && title.getTitleType() == SetTitlePacket.TitleType.CLEAR).count());
+        assertEquals(1, first.stream().filter(ClientboundCloseFormPacket.class::isInstance).count());
+        assertTrue(tracker.clear().stream().noneMatch(SetTitlePacket.class::isInstance), "forgotten once reset");
     }
 
     @Test

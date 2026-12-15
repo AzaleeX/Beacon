@@ -97,9 +97,27 @@ public final class RejoinManager {
                 return false;
             }
             LOGGER.info("{} goes back to {}, which is up again", online.getName(), wait.server);
-            online.connect(server.get(), config.messages().get("rejoined", "server", wait.server));
+            UUID id = entry.getKey();
+            online.connect(server.get(), config.messages().get("rejoined", "server", wait.server))
+                    .thenAccept(result -> {
+                        if (retry(result.status())) {
+                            // The entry was dropped when the switch began: the player used to stay on the
+                            // fallback server for good when it did not start. The next tick tries again,
+                            // until the rejoin timeout.
+                            pending.putIfAbsent(id, wait);
+                        }
+                    });
             return true;
         });
+    }
+
+    /**
+     * Whether a switch back that did not happen is worth another try: the server did not answer yet (it
+     * may still be loading), or the player was in the middle of another switch.
+     */
+    static boolean retry(org.pnx.beacon.api.player.ConnectResult.Status status) {
+        return status == org.pnx.beacon.api.player.ConnectResult.Status.SERVER_UNREACHABLE
+                || status == org.pnx.beacon.api.player.ConnectResult.Status.IN_PROGRESS;
     }
 
     private static boolean isFallback(BeaconConfig config, String server) {

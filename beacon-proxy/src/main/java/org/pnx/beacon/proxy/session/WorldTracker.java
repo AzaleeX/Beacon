@@ -20,8 +20,21 @@ import org.cloudburstmc.protocol.bedrock.packet.RemoveActorPacket;
 import org.cloudburstmc.protocol.bedrock.packet.RemoveObjectivePacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetDisplayObjectivePacket;
 import org.cloudburstmc.protocol.bedrock.packet.StartGamePacket;
+import org.cloudburstmc.protocol.bedrock.codec.BedrockCodec;
+import org.cloudburstmc.protocol.bedrock.data.HudElement;
+import org.cloudburstmc.protocol.bedrock.data.HudVisibility;
+import org.cloudburstmc.protocol.bedrock.data.camera.instruction.CameraInstruction;
+import org.cloudburstmc.protocol.bedrock.packet.CameraInstructionPacket;
+import org.cloudburstmc.protocol.bedrock.packet.ClientboundCloseFormPacket;
+import org.cloudburstmc.protocol.bedrock.packet.ModalFormRequestPacket;
+import org.cloudburstmc.protocol.bedrock.packet.PlayerFogPacket;
+import org.cloudburstmc.protocol.bedrock.packet.SetHudPacket;
+import org.cloudburstmc.protocol.bedrock.packet.SetTitlePacket;
+import org.cloudburstmc.protocol.common.util.OptionalBoolean;
 
 import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.Map;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -54,6 +67,41 @@ final class WorldTracker {
     private final Set<Long> bossBars = new LinkedHashSet<>();
     private final Set<String> objectives = new LinkedHashSet<>();
     private final Set<Integer> effects = new HashSet<>();
+    /** Screen state the server touched and the client keeps across a fast switch: noted, never decoded. */
+    private final EnumSet<Leftover> leftovers = EnumSet.noneOf(Leftover.class);
+
+    /**
+     * Screen state a server can set that outlives it on the client: a title on screen, a fog, a custom
+     * camera, hidden HUD elements, an open form. Noted from the packet id alone (titles come every tick
+     * from some plugins, decoding them all would cost), and reset only when the server used it.
+     */
+    enum Leftover {
+        TITLE(SetTitlePacket.class), FOG(PlayerFogPacket.class), CAMERA(CameraInstructionPacket.class),
+        HUD(SetHudPacket.class), FORM(ModalFormRequestPacket.class);
+
+        final Class<? extends BedrockPacket> type;
+
+        Leftover(Class<? extends BedrockPacket> type) {
+            this.type = type;
+        }
+
+        /** Each kind by its packet id in {@code codec}, in a table indexed by id (null: not a leftover). */
+        static Leftover[] byId(BedrockCodec codec) {
+            Leftover[] table = new Leftover[1024];
+            for (Leftover kind : values()) {
+                int id = PacketIdSet.idOf(codec, kind.type);
+                if (id >= 0 && id < table.length) {
+                    table[id] = kind;
+                }
+            }
+            return table;
+        }
+    }
+
+    /** Notes that the server used {@code kind}: the next fast switch resets it. */
+    void used(Leftover kind) {
+        leftovers.add(kind);
+    }
 
     /** The ids the client knows itself by: those of its first StartGame. */
     long clientRuntimeId = -1;
@@ -174,6 +222,10 @@ final class WorldTracker {
             remove.setEffectID(effect);
             packets.add(remove);
         }
+        for (Leftover kind : leftovers) {
+            packets.add(reset(kind));
+        }
+        leftovers.clear();
         // Rain and thunder stay on the client until told otherwise; the new server starts its own weather.
         packets.add(weather(LevelEvent.STOP_RAINING));
         packets.add(weather(LevelEvent.STOP_THUNDERSTORM));
@@ -183,6 +235,36 @@ final class WorldTracker {
         objectives.clear();
         effects.clear();
         return packets;
+    }
+
+    /** The packet that takes a leftover off the screen. */
+    static BedrockPacket reset(Leftover kind) {
+        return switch (kind) {
+            case TITLE -> {
+                SetTitlePacket clear = new SetTitlePacket();
+                clear.setTitleType(SetTitlePacket.TitleType.CLEAR);
+                clear.setTitleText("");
+                clear.setXuid("");
+                clear.setPlatformOnlineId("");
+                clear.setFilteredTitleMessage("");
+                yield clear;
+            }
+            case FOG -> new PlayerFogPacket(); // an empty fog stack: the biome's own fog again
+            case CAMERA -> {
+                CameraInstruction instruction = new CameraInstruction();
+                instruction.setClear(OptionalBoolean.of(true));
+                CameraInstructionPacket packet = new CameraInstructionPacket();
+                packet.setCameraInstruction(instruction);
+                yield packet;
+            }
+            case HUD -> {
+                SetHudPacket hud = new SetHudPacket();
+                hud.getHudElementList().addAll(EnumSet.allOf(HudElement.class));
+                hud.setHudVisible(HudVisibility.RESET);
+                yield hud;
+            }
+            case FORM -> new ClientboundCloseFormPacket();
+        };
     }
 
     private static LevelEventPacket weather(LevelEvent event) {
